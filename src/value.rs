@@ -497,7 +497,11 @@ impl Function {
     pub(crate) fn object(name: Symbol, index: usize) -> Self {
         let inside = Lent::new(name.builtin().map_or(Inside::Nothing, Inside::Builtin));
         let code = Counted::new(Code { name: Some(name), ..Code::default() });
-        Self { code, env: None, generator: false, runs: Runs::Global(Global { index, inside }) }
+        Self::new(code, None, false, Runs::Global(Global { index, inside }))
+    }
+
+    pub(crate) fn new(code: Counted<Code>, env: Option<Counted<Env>>, generator: bool, runs: Runs) -> Self {
+        Self { code, env, generator, runs }
     }
 
     pub(crate) fn global(&self) -> &Global {

@@ -48,26 +48,23 @@ pub(crate) enum Toml {
     String,
 }
 
-impl Format {
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        Some(match name {
-            "toml-parse" => Self::Toml(Toml::Parse),
-            "toml-dated" => Self::Toml(Toml::Dated),
-            "toml-times" => Self::Toml(Toml::Times),
-            "toml-string" => Self::Toml(Toml::String),
-            "yaml-parse" => Self::Yaml(Yaml::Parse),
-            "yaml-string" => Self::Yaml(Yaml::String),
-            "base64-encode" => Self::Encoding(Encoding::Base64Encode),
-            "base64-decode" => Self::Encoding(Encoding::Base64Decode),
-            "hex-encode" => Self::Encoding(Encoding::HexEncode),
-            "hex-decode" => Self::Encoding(Encoding::HexDecode),
-            "bytes-read" => Self::Binary(Binary::Read),
-            "bytes-write" => Self::Binary(Binary::Write),
-            "bytes-joined" => Self::Joined,
-            _ => return None,
-        })
-    }
+pub(crate) const FORMATS: [(&str, Format); 13] = [
+    ("toml-parse", Format::Toml(Toml::Parse)),
+    ("toml-dated", Format::Toml(Toml::Dated)),
+    ("toml-times", Format::Toml(Toml::Times)),
+    ("toml-string", Format::Toml(Toml::String)),
+    ("yaml-parse", Format::Yaml(Yaml::Parse)),
+    ("yaml-string", Format::Yaml(Yaml::String)),
+    ("base64-encode", Format::Encoding(Encoding::Base64Encode)),
+    ("base64-decode", Format::Encoding(Encoding::Base64Decode)),
+    ("hex-encode", Format::Encoding(Encoding::HexEncode)),
+    ("hex-decode", Format::Encoding(Encoding::HexDecode)),
+    ("bytes-read", Format::Binary(Binary::Read)),
+    ("bytes-write", Format::Binary(Binary::Write)),
+    ("bytes-joined", Format::Joined),
+];
 
+impl Format {
     pub(crate) fn arity(self) -> (usize, Option<usize>) {
         match self {
             Self::Toml(Toml::Parse | Toml::Times)

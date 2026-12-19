@@ -527,7 +527,7 @@ impl Machine {
     fn closure(&self, function: usize) -> Counted<Function> {
         let (code, env) = self.closed(function);
         made(Made::Fn);
-        Counted::new(Function { code, env, generator: false, runs: Runs::Code })
+        Counted::new(Function::new(code, env, false, Runs::Code))
     }
 
     fn member(&self, group: Access, member: usize) -> (Counted<Code>, Counted<Env>) {
@@ -1721,12 +1721,7 @@ impl Interpreter {
                 let Local { group, member } = code.callees[callee];
                 let (code, env) = m.member(group, member);
                 made(Made::Fn);
-                m.stack.push(Value::Function(Counted::new(Function {
-                    code,
-                    env: Some(env),
-                    generator: false,
-                    runs: Runs::Code,
-                })));
+                m.stack.push(Value::Function(Counted::new(Function::new(code, Some(env), false, Runs::Code))));
             }
             Slow::Group { group, cell } => {
                 let group = &code.groups[group];

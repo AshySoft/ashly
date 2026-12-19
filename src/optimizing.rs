@@ -11,7 +11,7 @@ use crate::layout::Counted;
 use crate::methods::Wanted;
 use crate::modules::COMPILER;
 use crate::printer::grouped;
-use crate::value::{Symbols, Value};
+use crate::value::Value;
 
 const DEPTH: usize = 10_000;
 const READ: &str = "read-analysis";
@@ -94,7 +94,7 @@ struct Numbered<T> {
 }
 
 struct Handing<'s> {
-    symbols: &'s mut Symbols,
+    interpreter: &'s mut Interpreter,
     locals: Numbered<Local>,
     blocks: Numbered<Block>,
     groups: Numbered<Group>,
@@ -113,7 +113,7 @@ impl Interpreter {
     fn compiled(&mut self, entry: &str, node: &Node) -> Result<Value, Error> {
         self.unseen(DEPTH, |interpreter| {
             let source = interpreter.load_once(COMPILER, None, node.at, 0)?;
-            let analysis = Handing::new(&mut interpreter.symbols).analysis(node);
+            let analysis = Handing::new(interpreter).analysis(node);
             let entry = interpreter.symbols.intern(home(source), entry);
             let entered = interpreter.function(&entry).expect("the compiler defines its entries");
             interpreter.expand_with(&entered, &[&analysis], node.at)
@@ -145,14 +145,14 @@ impl<T> Numbered<T> {
 }
 
 impl<'s> Handing<'s> {
-    fn new(symbols: &'s mut Symbols) -> Self {
-        Self { symbols, locals: Numbered::new(), blocks: Numbered::new(), groups: Numbered::new() }
+    fn new(interpreter: &'s mut Interpreter) -> Self {
+        Self { interpreter, locals: Numbered::new(), blocks: Numbered::new(), groups: Numbered::new() }
     }
 
     fn analysis(mut self, node: &Node) -> Value {
         let node = self.node(node);
         let [parameter, variable] = ["parameter", "variable"].map(|typing| self.keyword(typing));
-        let symbols = &*self.symbols;
+        let symbols = &self.interpreter.symbols;
         let locals = self.locals.described(|local| {
             let (kind, typing) = match &local.typed {
                 Some((kind, Typing::Parameter)) => (written_type(kind, symbols), parameter.clone()),
@@ -170,7 +170,7 @@ impl<'s> Handing<'s> {
     }
 
     fn keyword(&mut self, name: &str) -> Value {
-        Value::Keyword(self.symbols.keyword(name))
+        Value::Keyword(self.interpreter.symbols.keyword(name))
     }
 
     fn tagged(&mut self, kind: &str, parts: impl IntoIterator<Item = Value>) -> Value {
@@ -256,7 +256,8 @@ impl<'s> Handing<'s> {
 
     fn lambda(&mut self, lambda: &Lambda) -> Value {
         let name = lambda.name.clone().map_or(Value::False, Value::Symbol);
-        let result = lambda.result.as_ref().map_or(Value::False, |result| written_type(result, self.symbols));
+        let result =
+            lambda.result.as_ref().map_or(Value::False, |result| written_type(result, &self.interpreter.symbols));
         Value::list(&[
             place(lambda.at),
             name,
@@ -283,7 +284,12 @@ impl<'s> Handing<'s> {
             let names = parts.names.iter().map(|name| Value::Symbol(name.clone())).collect::<Vec<_>>();
             let assignments = parts.locals.iter().map(|(local, value)| self.assignment(local, value));
             let assignments = Value::listed(assignments.collect::<Vec<_>>());
-            Value::list(&[parts.item.named(self.symbols), Value::listed(names), truth(parts.defaulted), assignments])
+            Value::list(&[
+                parts.item.named(&mut self.interpreter.symbols),
+                Value::listed(names),
+                truth(parts.defaulted),
+                assignments,
+            ])
         });
         Value::list(&[Value::Keyword(keyword.clone()), local, default, parts])
     }
@@ -319,7 +325,7 @@ impl<'s> Handing<'s> {
         match wanted {
             Wanted::Any => self.tagged("any", []),
             Wanted::Named(name) => {
-                let named = written_type(name, self.symbols);
+                let named = written_type(name, &self.interpreter.symbols);
                 self.tagged("named", [named])
             }
             Wanted::Equal(value) => self.tagged("equal", [value.clone()]),
