@@ -128,7 +128,7 @@ impl<'a> Compiler<'a> {
         let mut compiler = Self { interpreter, states, captures: vec![Vec::new()] };
         mark_form(node);
         compiler.node(node, false);
-        compiler.close(node.at)
+        compiler.close(node.at, None)
     }
 
     fn state(&mut self) -> &mut State {
@@ -148,7 +148,10 @@ impl<'a> Compiler<'a> {
         self.states.push(State::new(lambda.id, lambda.group.clone(), captures, lambda.name.clone(), within));
     }
 
-    fn close(&mut self, at: Position) -> Counted<Code> {
+    fn close(&mut self, at: Position, landing: Option<usize>) -> Counted<Code> {
+        if let Some(catch) = landing {
+            self.patch(catch);
+        }
         self.exit(at);
         let mut state = self.states.pop().expect("a function is being compiled");
         let end = state.code.ops.len();
@@ -741,7 +744,9 @@ impl<'a> Compiler<'a> {
             Kind::For(binding, body) => self.walk(binding, body, at),
             Kind::While(test, body) => self.repeat(test, body, at),
             Kind::Flet(group, lambdas, body) => self.flet(group, lambdas, body, tail, at),
-            Kind::Block(block, body) => self.block(block, body, tail, at),
+            Kind::Block(block, body) => {
+                self.block(block, body, tail, at);
+            }
             Kind::Return(block, value) => self.return_from(block, value, at),
             Kind::Try(form, handler) => self.attempt(form, handler, tail, at),
             Kind::Defer(lambda) => {
@@ -1182,11 +1187,13 @@ impl<'a> Compiler<'a> {
             self.state().ending = Some(Ending { block: lambda.block.clone(), last });
         }
         self.arguments(&lambda.parameters, lambda.at);
-        match &lambda.block {
-            Some(block) => self.block(block, &lambda.body, true, lambda.at),
-            None => self.body(&lambda.body, true),
-        }
-        self.close(lambda.at)
+        let landing = if let Some(block) = &lambda.block {
+            self.block(block, &lambda.body, true, lambda.at)
+        } else {
+            self.body(&lambda.body, true);
+            None
+        };
+        self.close(lambda.at, landing)
     }
 
     fn arguments(&mut self, parameters: &Parameters, at: Position) {
@@ -1309,6 +1316,14 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    fn checking_at(&mut self, at: Position, compile: impl FnOnce(&mut Self)) {
+        let last = self.state().ending.as_mut().map(|ending| mem::replace(&mut ending.last, at));
+        compile(self);
+        if let (Some(ending), Some(last)) = (&mut self.state().ending, last) {
+            ending.last = last;
+        }
+    }
+
     fn declares(&self, block: &Rc<Block>) -> bool {
         self.states.iter().filter_map(|state| state.ending.as_ref()?.block.as_ref()).any(|own| Rc::ptr_eq(own, block))
     }
@@ -1322,7 +1337,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn block(&mut self, block: &Rc<Block>, body: &[Node], tail: bool, at: Position) {
+    fn block(&mut self, block: &Rc<Block>, body: &[Node], tail: bool, at: Position) -> Option<usize> {
         let catch = block.nonlocal.get().then(|| {
             let cell = self.cell();
             block.slot.set(cell);
@@ -1344,10 +1359,13 @@ impl<'a> Compiler<'a> {
         for jump in exit.jumps {
             self.patch(jump);
         }
-        if let Some(catch) = catch {
-            self.emit(Slow::Uncatch, at);
-            self.patch(catch);
+        let catch = catch?;
+        self.emit(Slow::Uncatch, at);
+        if exit.block.is_some_and(|block| self.declares(&block)) {
+            return Some(catch);
         }
+        self.patch(catch);
+        None
     }
 
     fn return_from(&mut self, block: &Rc<Block>, value: &Node, at: Position) {
@@ -1375,12 +1393,10 @@ impl<'a> Compiler<'a> {
         let stickers = state.stickers - state.exits[exit].stickers;
         let tail = state.exits[exit].tail && caught == 0 && builders == 0 && windows == 0;
         if tail {
-            let last = self.state().ending.as_mut().map(|ending| mem::replace(&mut ending.last, at));
-            self.node(value, true);
-            self.exit(at);
-            if let (Some(ending), Some(last)) = (&mut self.state().ending, last) {
-                ending.last = last;
-            }
+            self.checking_at(at, |compiler| {
+                compiler.node(value, true);
+                compiler.exit(at);
+            });
             self.state().depth = depth + 1;
             return;
         }
