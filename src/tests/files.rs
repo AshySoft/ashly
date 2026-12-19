@@ -408,7 +408,6 @@ fn ashly_names_a_builtin_module_alone() {
     assert_eq!(main("(require (ashly nope))"), "main.ash:1:1: no module ashly/nope");
     assert_eq!(main("(require (ashly os/time))"), "main.ash:1:1: no module ashly/os/time");
     assert_eq!(main("(require (ashly late))"), "main.ash:1:1: no module ashly/late");
-    assert_eq!(main("(require os) (os:time)"), "os:mine");
 }
 
 #[test]

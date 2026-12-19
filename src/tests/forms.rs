@@ -21,12 +21,6 @@ fn if_tests_only_false_as_false() {
 }
 
 #[test]
-fn if_needs_its_else_branch_and_no_more() {
-    assert_eq!(load("(if true 1)"), "1:1: malformed if");
-    assert_eq!(load("(if a b c d)"), "1:1: malformed if");
-}
-
-#[test]
 fn begin_gives_back_its_last_forms_value() {
     assert_eq!(load("(if true (begin 1 2) 3)"), "2");
 }

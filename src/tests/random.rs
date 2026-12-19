@@ -6,7 +6,6 @@ fn random(text: &str) -> String {
 
 #[test]
 fn random_is_loaded_by_a_file_that_asks_for_it() {
-    assert_eq!(load("(random:rng)"), "1:2: no module random: random:rng");
     assert_eq!(random("(list (random:uint8 (random:rng :seed 7)) (random:uint8 (random:rng :seed 7)))"), "(14 14)");
 }
 

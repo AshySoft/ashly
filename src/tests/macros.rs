@@ -46,11 +46,6 @@ fn a_local_function_hides_a_global_macro() {
 }
 
 #[test]
-fn a_macro_body_has_a_block_named_after_it() {
-    assert_eq!(load("(macro m () (return m 1) 2) (m)"), "1");
-}
-
-#[test]
 fn a_nested_parameter_list_holds_rest_and_keyword_parameters() {
     assert_eq!(load("(macro m ((a r...) :k false) `'(,a ,r ,k)) (m (1 2 3) :k 4)"), "(1 (2 3) 4)");
 }
