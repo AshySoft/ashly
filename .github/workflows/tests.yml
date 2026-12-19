@@ -67,7 +67,7 @@ jobs:
           cpu_count: 4
           sync_files: runner-to-vm
       - run: ${{ matrix.install }}
-      - run: PATH="$HOME/.cargo/bin:$PATH" cargo test --no-fail-fast --target ${{ matrix.target }}
+      - run: PATH="$HOME/.cargo/bin:$PATH" CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test --no-fail-fast --target ${{ matrix.target }}
 
   emacs:
     name: Emacs package
