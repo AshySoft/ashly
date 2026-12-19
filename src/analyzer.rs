@@ -491,6 +491,11 @@ impl<'a> Analyzer<'a> {
         Ok(self.interpreter.run(code)?)
     }
 
+    #[cfg(test)]
+    pub(crate) fn analysis(&mut self, form: &Value, at: Position) -> Analysis<Box<Node>> {
+        self.form(form, at, Place::TopLevel)
+    }
+
     fn form(&mut self, form: &Value, at: Position, place: Place) -> Analysis<Box<Node>> {
         let node = self.unmarked(form, at, place)?;
         Ok(self.stuck(form, node))

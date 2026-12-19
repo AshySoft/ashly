@@ -3,7 +3,7 @@ use std::mem;
 use crate::Interpreter;
 use crate::analyzer::Analyzer;
 use crate::calls::{elapsed, uptime};
-use crate::error::{Position, TLS, home};
+use crate::error::{COMPILER, Position, TLS, home};
 use crate::hash::HashMap;
 use crate::made;
 use crate::modules;
@@ -13,6 +13,7 @@ use crate::value::{CORE_HOME, Symbol};
 
 const DEPTH: usize = 1_000;
 const TLS_HOME: usize = home(TLS);
+const COMPILER_HOME: usize = home(COMPILER);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Unread {
@@ -42,7 +43,7 @@ impl Interpreter {
     }
 
     pub(crate) fn ready(&mut self, name: &Symbol) {
-        if matches!(name.home(), Some(CORE_HOME | TLS_HOME))
+        if matches!(name.home(), Some(CORE_HOME | TLS_HOME | COMPILER_HOME))
             && let Some(unread) = self.unread.remove(name)
         {
             self.read_core(unread);
@@ -81,8 +82,9 @@ impl Interpreter {
         let depths = (mem::replace(&mut self.depth_limit, depth), mem::replace(&mut self.fast_depth, depth));
         let (carried, numbered) = (self.carried.take(), self.symbols.renumber(HashMap::default()));
         let (disassembly, profile, sticking) = (self.disassembly.take(), self.profile.take(), self.sticking.take());
+        let debugging = self.debugging.take();
         let ran = run(self);
-        (self.disassembly, self.profile, self.sticking) = (disassembly, profile, sticking);
+        (self.disassembly, self.profile, self.sticking, self.debugging) = (disassembly, profile, sticking, debugging);
         self.carried.replace(carried);
         self.symbols.renumber(numbered);
         (self.depth_limit, self.fast_depth) = depths;

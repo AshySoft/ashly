@@ -43,6 +43,7 @@ mod methods;
 mod modules;
 mod net;
 mod numbers;
+mod optimizing;
 mod outline;
 mod outside;
 mod path;
@@ -122,8 +123,8 @@ use host::{Defining, Definition};
 use layout::Counted;
 use lint::Warned;
 use modules::{
-    BASE64, BITS, BYTES, CORE, CSV, DECIMAL, DEFLATE, FILE, GZIP, HASH, HEX, HTTP, JSON, MATH, NET, OS, PROCESS,
-    PROPERTY, RANDOM, REGEX, STATS, TIME, TLS, TOML, URL, USER, WEBSOCKET, YAML, ZLIB, ZSTD,
+    BASE64, BITS, BYTES, COMPILER, CORE, CSV, DECIMAL, DEFLATE, FILE, GZIP, HASH, HEX, HTTP, JSON, MATH, NET, OS,
+    PROCESS, PROPERTY, RANDOM, REGEX, STATS, TIME, TLS, TOML, URL, USER, WEBSOCKET, YAML, ZLIB, ZSTD,
 };
 use outside::Outside;
 use places::ModulePath;
@@ -238,7 +239,7 @@ impl Interpreter {
         };
         for module in [
             USER, CORE, OS, RANDOM, BITS, MATH, FILE, REGEX, NET, URL, HTTP, WEBSOCKET, PROCESS, PROPERTY, JSON, CSV,
-            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD, DECIMAL, STATS, TLS,
+            TIME, TOML, YAML, BASE64, HEX, BYTES, HASH, GZIP, ZLIB, DEFLATE, ZSTD, DECIMAL, STATS, TLS, COMPILER,
         ] {
             interpreter.add_module(module, Arc::default());
         }

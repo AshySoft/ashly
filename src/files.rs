@@ -11,7 +11,7 @@ use crate::error::{Error, Fault, Position, home, is_core};
 use crate::hash::{HashMap, HashSet};
 use crate::layout::Counted;
 use crate::methods::Signature;
-use crate::modules::{self, CORE, PACKAGES, Shorts, TLS, USER, is_part, path_parts, shown_module};
+use crate::modules::{self, COMPILER, CORE, PACKAGES, Shorts, TLS, USER, is_part, path_parts, shown_module};
 use crate::places;
 use crate::printer::{QUOTA, culprit};
 use crate::system;
@@ -329,7 +329,7 @@ impl Interpreter {
             Some(Progress::Loading) => return Err(Fault::CircularLoad(shown_module(module).to_owned()).at(at)),
             None => {}
         }
-        if module == TLS {
+        if matches!(module, TLS | COMPILER) {
             self.find_unread(source);
             self.module_mut(source).finish();
             return Ok(source);

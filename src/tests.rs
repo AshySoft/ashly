@@ -51,6 +51,7 @@ mod module_paths;
 mod modules;
 pub(crate) mod net;
 mod numbers;
+mod optimizing;
 mod os;
 mod parameter_types;
 mod partition;
