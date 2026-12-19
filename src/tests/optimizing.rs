@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use super::{interpreter, shown};
 use crate::analyzer::{Analyzer, Callee, Kind, Node, Target, Template};
-use crate::error::{ANONYMOUS, COMPILER, home};
+use crate::error::{ANONYMOUS, COMPILER, Position, home};
 use crate::hash::HashMap;
 use crate::layout::Counted;
 use crate::made;
@@ -22,17 +22,30 @@ const SHARED: &str = "(let ((x 1))
     (list (f x) (fn f))))";
 
 fn analyzed(interpreter: &mut Interpreter, text: &str, sticker: Option<usize>) -> Box<Node> {
+    stuck(interpreter, text, sticker.map(|sticker| (sticker, 0)))
+}
+
+fn stuck(interpreter: &mut Interpreter, text: &str, sticker: Option<(usize, usize)>) -> Box<Node> {
     interpreter.begin();
     let (at, form) = {
         let _viewing = Viewing::new(Some(interpreter.view(ANONYMOUS)));
         Reader::new(text, ANONYMOUS).form(&mut interpreter.symbols, &interpreter.modules).unwrap().unwrap()
     };
-    if let Some(sticker) = sticker {
+    if let Some((sticker, depth)) = sticker {
+        let marked = (0..depth).fold(&form, |outer, _| last_of(outer));
         let mut sticking = Box::<Sticking>::default();
-        sticking.find(iter::once(Found::Shared(shared(&form).unwrap(), sticker)), &form);
+        sticking.find(iter::once(Found::Shared(shared(marked).unwrap(), sticker)), &form);
         interpreter.sticking = Some(sticking);
     }
     Analyzer::new(interpreter, ANONYMOUS, 0).analysis(&form, at).unwrap()
+}
+
+fn last_of(list: &Value) -> &Value {
+    match list {
+        Value::Cons(cell) if matches!(cell.rest, Value::Cons(_)) => last_of(&cell.rest),
+        Value::Cons(cell) => &cell.first,
+        _ => panic!("{list} is a list"),
+    }
 }
 
 fn shown_in_compiler(interpreter: &Interpreter, read: Result<Value, crate::Error>) -> String {
@@ -427,44 +440,6 @@ fn the_compiler_reads_every_kind_of_node_pattern_callee_and_template_the_analyze
 }
 
 #[test]
-fn the_compiler_reads_every_function_of_core_and_the_standard_modules() {
-    let mut interpreter = interpreter();
-    let standard: Vec<&str> = BUILTIN_MODULES.into_iter().filter(|module| core_text(module).is_some()).collect();
-    let required: Vec<String> =
-        standard.iter().map(|module| format!("(require ({}))", module.replace('/', " "))).collect();
-    shown(interpreter.load(&required.concat()));
-    read_in(&mut interpreter, "1");
-    interpreter.ready_all();
-    for module in [CORE].into_iter().chain(standard).chain([TLS, modules::COMPILER]) {
-        let source =
-            u32::try_from(interpreter.modules.iter().position(|known| *known.name == *module).unwrap()).unwrap();
-        let mut reader = Reader::new(core_text(module).unwrap(), source);
-        let mut read = 0;
-        loop {
-            interpreter.begin();
-            let Some((at, form)) = ({
-                let _viewing = Viewing::new(Some(interpreter.view(source)));
-                reader.form(&mut interpreter.symbols, &interpreter.modules).unwrap()
-            }) else {
-                break;
-            };
-            if let Value::Cons(cell) = &form
-                && let Value::Symbol(head) = &cell.first
-                && ["require", "export", "shadow"].contains(&head.name())
-            {
-                continue;
-            }
-            let node = Analyzer::new(&mut interpreter, source, 0).analysis(&form, at).unwrap();
-            if let Err(error) = interpreter.read_analysis(&node) {
-                panic!("{module} at {at}: {error}");
-            }
-            read += 1;
-        }
-        assert!(read > 0, "{module}");
-    }
-}
-
-#[test]
 fn each_local_block_and_group_is_one_numbered_record_every_use_of_it_shares() {
     let mut interpreter = interpreter();
     let node = analyzed(&mut interpreter, SHARED, None);
@@ -510,13 +485,6 @@ fn the_compilers_run_lists_profiles_and_counts_nothing_of_its_own() {
 }
 
 #[test]
-fn the_compilers_run_reads_the_deepest_analysis_whatever_the_hosts_depth_limit() {
-    let deep = "(list ".repeat(1_000) + "1" + &")".repeat(1_000);
-    let read = read(&deep);
-    assert_eq!(read.matches("#[call-node").count(), 1_000, "{}", &read[..read.len().min(200)]);
-}
-
-#[test]
 fn a_stop_ends_the_compilers_run_where_its_form_stands_and_opens_no_debugger() {
     let mut interpreter = interpreter();
     let opened = Rc::new(Cell::new(false));
@@ -531,4 +499,349 @@ fn a_stop_ends_the_compilers_run_where_its_form_stands_and_opens_no_debugger() {
     assert_eq!(shown_in_compiler(&interpreter, read), "2:3: stopped");
     assert!(!opened.get());
     assert_eq!(shown(interpreter.load("(list 2)")), "(2)");
+}
+
+const CHECKER: &str = include_str!("files/ssa.ash");
+const LOOP: &str = "(let ((y 0) (z 1)) (while (< y 10) (set y (+ y 1))) (if (= y 3) (g (fn () z)) y))";
+const BREAKING: &str = "(fn instruction-put (ssa block index key value)
+  (let ((instructions (get ssa :blocks block :instructions)))
+    (put ssa :blocks block :instructions (put-nth instructions index (put (nth instructions index) key value)))))";
+
+fn checking() -> Interpreter {
+    let mut interpreter = interpreter();
+    assert_eq!(shown(interpreter.load(CHECKER)), "nested");
+    interpreter
+}
+
+fn called(interpreter: &mut Interpreter, name: &str, arguments: &[&Value]) -> Result<Value, crate::Error> {
+    let name = interpreter.symbols.intern(home(ANONYMOUS), name);
+    let function = interpreter.function(&name).unwrap();
+    interpreter.expand_with(&function, arguments, Position::start(ANONYMOUS))
+}
+
+fn checked(interpreter: &mut Interpreter, node: &Node) -> Value {
+    let ssa = interpreter.ssa_form(node).unwrap();
+    if let Err(error) = called(interpreter, "check-ssa", &[&ssa]) {
+        panic!("{error}\n{}", text_of(interpreter, &ssa));
+    }
+    ssa
+}
+
+fn text_of(interpreter: &mut Interpreter, function: &Value) -> String {
+    called(interpreter, "ssa-text", &[function]).unwrap().as_text().unwrap().to_owned()
+}
+
+fn ssa(text: &str, path: &[i64]) -> String {
+    let mut interpreter = checking();
+    let node = analyzed(&mut interpreter, text, None);
+    let mut function = checked(&mut interpreter, &node);
+    for &index in path {
+        function = called(&mut interpreter, "nested", &[&function, &Value::Integer(index)]).unwrap();
+    }
+    text_of(&mut interpreter, &function)
+}
+
+#[test]
+fn a_variable_set_on_one_path_meets_in_a_phi_where_the_paths_join_and_one_left_alone_in_none() {
+    assert_eq!(
+        ssa("(fn f (x y) (if x (set y 1) ()) (list x y))", &[0]),
+        "b0: v0 = argument 0; v1 = argument 1; branch v0 b2 b3
+b1 (b2 b3): v5 = phi v2 v1; v6 = call v0 v5 list; return v6
+b2 (b0): v2 = constant 1; jump b1
+b3 (b0): v3 = constant (); jump b1"
+    );
+}
+
+#[test]
+fn a_variable_a_loop_changes_meets_in_a_phi_at_its_head_and_one_it_reads_in_none() {
+    assert_eq!(
+        ssa("(fn f (n) (let ((i 0)) (while (< i n) (set i (+ i 1))) i))", &[0]),
+        "b0: v0 = argument 0; v1 = constant 0; jump b1
+b1 (b0 b2): v2 = phi v1 v6; v4 = call v2 v0 <; branch v4 b2 b3
+b2 (b1): v5 = constant 1; v6 = call v2 v5 +; jump b1
+b3 (b1): return v2"
+    );
+}
+
+#[test]
+fn a_local_set_inside_a_try_and_read_after_it_stays_in_a_frame_slot() {
+    assert_eq!(
+        ssa("(fn f (x) (let ((n 0)) (try (begin (set n 1) (g x)) (fn (e k) 2)) n))", &[0]),
+        "b0: v0 = argument 0; v1 = constant 0; v2 = set-slot v1 n; v3 = closure; try v3 b1 b2
+b1 (b0): v4 = constant 1; v5 = set-slot v4 n; v6 = call v0 g; v7 = uncatch; jump b3
+b2 (b0): v8 = caught; v9 = caught; v10 = call v3 v8 v9 call; jump b3
+b3 (b1 b2): v11 = get-slot n; return v11"
+    );
+    assert_eq!(
+        ssa("(fn f (x) (let ((n 0)) (try (begin (set n 1) (g x)) (fn (e k) 2)) x))", &[0]),
+        "b0: v0 = argument 0; v1 = constant 0; v2 = closure; try v2 b1 b2
+b1 (b0): v3 = constant 1; v4 = call v0 g; v5 = uncatch; jump b3
+b2 (b0): v6 = caught; v7 = caught; v8 = call v2 v6 v7 call; jump b3
+b3 (b1 b2): return v0"
+    );
+    assert_eq!(
+        ssa("(fn f (x) (let ((n 0)) (while x (try (begin (g n) (set n 1)) (fn (e k) 2))) x))", &[0]),
+        "b0: v0 = argument 0; v1 = constant 0; v2 = set-slot v1 n; jump b1
+b1 (b0 b6): branch v0 b2 b3
+b2 (b1): v4 = closure; try v4 b4 b5
+b3 (b1): return v0
+b4 (b2): v5 = get-slot n; v6 = call v5 g; v7 = constant 1; v8 = set-slot v7 n; v9 = uncatch; jump b6
+b5 (b2): v10 = caught; v11 = caught; v12 = call v4 v10 v11 call; jump b6
+b6 (b4 b5): jump b1"
+    );
+    assert_eq!(
+        ssa("(fn f (x) (while x (let ((n 0)) (try (begin (g n) (set n 1)) (fn (e k) 2)))) x)", &[0]),
+        "b0: v0 = argument 0; jump b1
+b1 (b0 b6): branch v0 b2 b3
+b2 (b1): v2 = constant 0; v3 = closure; try v3 b4 b5
+b3 (b1): return v0
+b4 (b2): v4 = call v2 g; v5 = constant 1; v6 = uncatch; jump b6
+b5 (b2): v7 = caught; v8 = caught; v9 = call v3 v7 v8 call; jump b6
+b6 (b4 b5): jump b1"
+    );
+}
+
+#[test]
+fn a_local_set_inside_a_block_a_closure_returns_from_and_read_after_it_stays_in_a_frame_slot() {
+    let text = "(fn f (x) (let ((n 0)) (block b (set n 1) (map (fn (y) (return b y)) x)) n))";
+    assert_eq!(
+        ssa(text, &[0]),
+        "b0: v0 = argument 0; v1 = constant 0; v2 = set-slot v1 n; v3 = tag; catch v3 b1 b2
+b1 (b0): v4 = constant 1; v5 = set-slot v4 n; v6 = closure v3; v7 = call v6 v0 map; jump b3
+b2 (b0): v9 = thrown; jump b4
+b3 (b1): v8 = uncatch; jump b4
+b4 (b3 b2): v10 = get-slot n; return v10"
+    );
+    assert_eq!(ssa(text, &[0, 0]), "b0: v0 = argument 0; v1 = captured 0; throw v1 v0");
+}
+
+#[test]
+fn a_return_leaving_a_deferring_body_throws_to_its_block() {
+    assert_eq!(
+        ssa("(fn f (x) (block b (defer (print 1)) (return b x)) 2)", &[0]),
+        "b0: v0 = argument 0; v1 = tag; catch v1 b1 b2
+b1 (b0): v2 = enter-region; v3 = closure; v4 = defer v3; throw v1 v0
+b2 (b0): v5 = thrown; jump b3
+b3 (b2): v6 = constant 2; return v6"
+    );
+}
+
+#[test]
+fn a_captured_local_lives_in_a_cell_its_group_is_handed_and_a_member_reaches_its_own_group() {
+    let text = "(fn f (x) (let ((y 1)) (flet ((g (z) (+ y (h z))) (h (w) (g w))) (set y 2) (g x))))";
+    assert_eq!(
+        ssa(text, &[0]),
+        "b0: v0 = argument 0; v1 = constant 1; v2 = make-cell v1; v3 = group v2; v4 = constant 2; \
+         v5 = set-cell v2 v4; v6 = call v3 v0 local tail; return v6"
+    );
+    assert_eq!(
+        ssa(text, &[0, 0]),
+        "b0: v0 = argument 0; v1 = captured 0; v2 = get-cell v1; v3 = own-group; v4 = call v3 v0 local; \
+         v5 = call v2 v4 +; return v5"
+    );
+    assert_eq!(ssa(text, &[0, 1]), "b0: v0 = argument 0; v1 = own-group; v2 = call v1 v0 local tail; return v2");
+}
+
+#[test]
+fn a_call_in_tail_position_is_a_tail_call_and_every_other_way_out_checks_a_declared_result_once() {
+    assert_eq!(
+        ssa("(fn f (x) (declare :result :int) (if x (return f 1) (g x)))", &[0]),
+        "b0: v0 = argument 0; branch v0 b1 b2
+b1 (b0): v1 = constant 1; v2 = check-result v1; return v2
+b2 (b0): v3 = call v0 g tail; return v3"
+    );
+    assert_eq!(
+        ssa("(fn f (x) (declare :result :int) (try (return f (g x)) (fn (e k) 2)) 3)", &[0]),
+        "b0: v0 = argument 0; v1 = closure; try v1 b1 b2
+b1 (b0): v2 = call v0 g; v3 = uncatch; v4 = check-result v2; return v4
+b2 (b0): v5 = caught; v6 = caught; v7 = call v1 v5 v6 call; jump b3
+b3 (b2): v8 = constant 3; v9 = check-result v8; return v9"
+    );
+    assert_eq!(
+        ssa("(fn f (x) (declare :result :int) (map (fn (y) (return f y)) x) (if x (return f 2) 3))", &[0]),
+        "b0: v0 = argument 0; v1 = tag; catch v1 b1 b2
+b1 (b0): v2 = closure v1; v3 = call v2 v0 map; branch v0 b6 b7
+b2 (b0): v9 = thrown; return v9
+b3 (b5): v8 = uncatch; jump b4
+b4 (b3): v10 = check-result v7; return v10
+b5 (b7): jump b3
+b6 (b1): v4 = constant 2; v5 = uncatch; v6 = check-result v4; return v6
+b7 (b1): v7 = constant 3; jump b5"
+    );
+}
+
+#[test]
+fn a_sticker_records_the_value_of_its_form_and_is_left_when_a_return_leaves_the_form() {
+    let mut interpreter = checking();
+    let mut stuck_text = |text: &str| {
+        let node = stuck(&mut interpreter, text, Some((7, 1)));
+        let ssa = checked(&mut interpreter, &node);
+        text_of(&mut interpreter, &ssa)
+    };
+    assert_eq!(
+        stuck_text("(list 1 (list 2))"),
+        "b0: v0 = constant 1; v1 = reach; v2 = constant 2; v3 = call v2 list; v4 = stick v3; v5 = call v0 v3 list; \
+         return v5"
+    );
+    assert_eq!(
+        stuck_text("(block b (list (return b 1)))"),
+        "b0: v0 = reach; v1 = constant 1; v2 = unstick; jump b1
+b1 (b0): return v1"
+    );
+}
+
+#[test]
+fn every_kind_of_node_builds_into_ssa_the_checker_passes() {
+    let mut interpreter = checking();
+    assert_eq!(shown(interpreter.load("(record point x y)")), "point");
+    let mut read = String::new();
+    for (text, sticker) in [
+        (
+            "(fn f (x) (let ((y x)) (set y 2) (begin (if y (case y (1 'a) ((2 3) 'b)) (for (z y) z)))) (while x (g)) \
+             (flet ((h () 1)) (fn h)) (block b (return b 1)) (try 1 (fn (e k) 2)) (defer 3) \
+             (list (g x...) `(a ,x) {:a x} (get x 'a 'b) (fn (w) w) (point :x 1 :y 2)))",
+            None,
+        ),
+        ("(macro m (x) x)", None),
+        ("(method m ([a :int] b) a)", None),
+        ("(const k 1)", None),
+        ("(record color (rgb (vector :uint8 r g)) (n :default 1) m)", None),
+        ("(list 1 (list 2))", Some((7, 1))),
+    ] {
+        let node = stuck(&mut interpreter, text, sticker);
+        let analysis = interpreter.read_analysis(&node);
+        read.push_str(&shown_in_compiler(&interpreter, analysis));
+        checked(&mut interpreter, &node);
+    }
+    for kind in Kind::TAGS {
+        assert!(read.contains(&format!("#[{kind}-node ")), "{kind}");
+    }
+}
+
+#[test]
+fn the_checker_fails_each_rule_it_checks_when_that_rule_is_broken() {
+    let mut interpreter = checking();
+    shown(interpreter.load(BREAKING));
+    let node = analyzed(&mut interpreter, LOOP, None);
+    let ssa = checked(&mut interpreter, &node);
+    assert_eq!(
+        text_of(&mut interpreter, &ssa),
+        "b0: v0 = constant 0; v1 = constant 1; v2 = make-cell v1; jump b1
+b1 (b0 b2): v3 = phi v0 v7; v4 = constant 10; v5 = call v3 v4 <; branch v5 b2 b3
+b2 (b1): v6 = constant 1; v7 = call v3 v6 +; jump b1
+b3 (b1): v8 = constant 3; v9 = call v3 v8 =; branch v9 b4 b5
+b4 (b3): v10 = closure v2; v11 = call v10 g tail; return v11
+b5 (b3): return v3"
+    );
+    for (breaking, rule) in [
+        ("(put ssa :blocks 3 :number 9)", "edges: block 3 is numbered 9"),
+        ("(put ssa :blocks 0 :successors '(7))", "edges: b0 goes to 7"),
+        ("(put ssa :blocks 2 :predecessors ())", "edges: b2 lists (), entered from (1)"),
+        (
+            "(put (put (put ssa :blocks 0 :predecessors '(5)) :blocks 5 :successors '(0)) :blocks 5 :exit :op :jump)",
+            "reached: the entry has a predecessor",
+        ),
+        (
+            "(put ssa :blocks (append (get ssa :blocks) (with (get ssa :blocks 5) {:number 6 :predecessors ()})))",
+            "reached: b6 is not reached",
+        ),
+        (
+            "(put ssa :blocks 1 :phis (list (put (first (get ssa :blocks 1 :phis)) :op :constant)))",
+            "ops: :constant among the phis",
+        ),
+        ("(instruction-put ssa 0 0 :op :retain)", "ops: :retain is no instruction"),
+        ("(instruction-put ssa 0 2 :operands ())", "ops: :make-cell takes 1 operands, given 0"),
+        ("(instruction-put ssa 4 0 :operands ())", "ops: :closure takes 1 operands, given 0"),
+        (
+            "(instruction-put ssa 4 0 :data (instruction-put (get (first (get ssa :blocks 4 :instructions)) :data) 0 0 :data 3))",
+            "ops: capture 3 of 1",
+        ),
+        ("(put ssa :blocks 5 :exit :op :goto)", "ops: :goto ends no block"),
+        ("(put ssa :blocks 2 :exit :op :branch)", "ops: :branch in b2 has the wrong operands or successors"),
+        ("(instruction-put ssa 0 0 :number false)", "assigned once: false is no value"),
+        ("(instruction-put ssa 2 0 :number 0)", "assigned once: v0 is assigned twice"),
+        ("(put ssa :blocks 5 :exit :number 99)", "assigned once: an exit assigns a value"),
+        (
+            "(put ssa :blocks 1 :phis (list (put (first (get ssa :blocks 1 :phis)) :operands '(0))))",
+            "phi operands: v3 has 1 operands for 2 predecessors",
+        ),
+        (
+            "(put ssa :blocks 1 :phis (list (put (first (get ssa :blocks 1 :phis)) :operands '(0 3))))",
+            "trivial phi: v3 is (0 3)",
+        ),
+        ("(instruction-put ssa 2 1 :operands '(99 6))", "defined: v99 is used in b2 and assigned nowhere"),
+        (
+            "(put ssa :blocks 5 :exit :operands '(7))",
+            "dominates: v7 is used in b5 where its assignment in b2 does not reach",
+        ),
+        ("(put ssa :blocks 4 :exit :operands '(3))", "tail call: v11 is no tail call"),
+        (
+            "(instruction-put ssa 4 0 :data (put (get (first (get ssa :blocks 4 :instructions)) :data) :blocks 0 :exit :operands '(9)))",
+            "defined: v9 is used in b0 and assigned nowhere",
+        ),
+    ] {
+        shown(interpreter.load(&format!("(fn breaking (ssa) {breaking})")));
+        let broken = called(&mut interpreter, "breaking", &[&ssa]).unwrap();
+        let error = called(&mut interpreter, "check-ssa", &[&broken]).unwrap_err();
+        assert_eq!(error.message(), rule, "{breaking}");
+    }
+}
+
+#[test]
+fn a_read_reaches_its_definition_across_any_number_of_joins() {
+    let mut interpreter = checking();
+    let long = format!("(fn f (x y) {}y)", "(if x 1 2) ".repeat(20_000));
+    let node = analyzed(&mut interpreter, &long, None);
+    let ssa = interpreter.ssa_form(&node).unwrap();
+    let function = called(&mut interpreter, "nested", &[&ssa, &Value::Integer(0)]).unwrap();
+    let text = text_of(&mut interpreter, &function);
+    assert_eq!((text.matches("branch v0").count(), text.matches("phi").count()), (20_000, 0));
+    let returns: Vec<&str> = text.lines().filter(|line| line.contains("return")).collect();
+    assert!(matches!(returns.as_slice(), [line] if line.ends_with("return v1")), "{returns:?}");
+}
+
+#[test]
+fn the_compilers_run_builds_the_deepest_analysis_into_ssa() {
+    let deep = "(list ".repeat(1_000) + "1" + &")".repeat(1_000);
+    assert_eq!(ssa(&deep, &[]).matches(" list").count(), 1_000);
+}
+
+#[test]
+fn every_function_of_core_and_the_standard_modules_builds_into_ssa_the_checker_passes() {
+    let mut interpreter = checking();
+    let standard: Vec<&str> = BUILTIN_MODULES.into_iter().filter(|module| core_text(module).is_some()).collect();
+    let required: Vec<String> =
+        standard.iter().map(|module| format!("(require ({}))", module.replace('/', " "))).collect();
+    shown(interpreter.load(&required.concat()));
+    read_in(&mut interpreter, "1");
+    interpreter.ready_all();
+    for module in [CORE].into_iter().chain(standard).chain([TLS, modules::COMPILER]) {
+        let source =
+            u32::try_from(interpreter.modules.iter().position(|known| *known.name == *module).unwrap()).unwrap();
+        let mut reader = Reader::new(core_text(module).unwrap(), source);
+        let mut built = 0;
+        loop {
+            interpreter.begin();
+            let Some((at, form)) = ({
+                let _viewing = Viewing::new(Some(interpreter.view(source)));
+                reader.form(&mut interpreter.symbols, &interpreter.modules).unwrap()
+            }) else {
+                break;
+            };
+            if let Value::Cons(cell) = &form
+                && let Value::Symbol(head) = &cell.first
+                && ["require", "export", "shadow"].contains(&head.name())
+            {
+                continue;
+            }
+            let node = Analyzer::new(&mut interpreter, source, 0).analysis(&form, at).unwrap();
+            if let Err(error) =
+                interpreter.ssa_form(&node).and_then(|ssa| called(&mut interpreter, "check-ssa", &[&ssa]))
+            {
+                panic!("{module} at {at}: {error}");
+            }
+            built += 1;
+        }
+        assert!(built > 0, "{module}");
+    }
 }

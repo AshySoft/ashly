@@ -15,6 +15,7 @@ use crate::value::{Symbols, Value};
 
 const DEPTH: usize = 10_000;
 const READ: &str = "read-analysis";
+const SSA: &str = "ssa-form";
 
 macro_rules! tagged {
     ($($tagged:ident { $($variant:ident: $tag:literal),* $(,)? })*) => {
@@ -103,6 +104,10 @@ struct Handing<'s> {
 impl Interpreter {
     pub(crate) fn read_analysis(&mut self, node: &Node) -> Result<Value, Error> {
         self.compiled(READ, node)
+    }
+
+    pub(crate) fn ssa_form(&mut self, node: &Node) -> Result<Value, Error> {
+        self.compiled(SSA, node)
     }
 
     fn compiled(&mut self, entry: &str, node: &Node) -> Result<Value, Error> {
