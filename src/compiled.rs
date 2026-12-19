@@ -165,13 +165,14 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn the_hardened_runtime_refuses_map_jit_to_a_program_without_its_entitlement_with_the_systems_reason() {
+    fn the_hardened_runtime_with_sip_on_refuses_map_jit_to_a_program_without_its_entitlement_with_the_systems_reason() {
         use std::fs;
+        use std::io::Write;
         use std::path::Path;
         use std::process::Command;
 
         let Some(child) = alone(
-            "compiled::tests::the_hardened_runtime_refuses_map_jit_to_a_program_without_its_entitlement_with_the_systems_reason",
+            "compiled::tests::the_hardened_runtime_with_sip_on_refuses_map_jit_to_a_program_without_its_entitlement_with_the_systems_reason",
         ) else {
             return assert!(refused().is_some());
         };
@@ -181,6 +182,15 @@ mod tests {
         let mut signing = Command::new("codesign");
         let signed = signing.args(["--force", "--sign", "-", "--options", "runtime"]).arg(copy).output().unwrap();
         assert!(signed.status.success(), "{}", String::from_utf8_lossy(&signed.stderr));
+        let protection = Command::new("csrutil").arg("status").output().ok().filter(|ran| ran.status.success());
+        let protection = protection.map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_owned());
+        if let Some(off) = protection.filter(|status| status == "System Integrity Protection status: disabled.") {
+            let shown = Command::new("codesign").arg("-dv").arg(copy).output().unwrap();
+            let shown = String::from_utf8_lossy(&shown.stderr);
+            let skipped = "MAP_JIT's refusal is not checked where SIP is off";
+            writeln!(io::stderr(), "{skipped}: {off}\n{shown}").unwrap();
+            return;
+        }
         let mut hardened = Command::new(copy);
         hardened.args(child.get_args()).envs(child.get_envs().filter_map(|(name, value)| Some((name, value?))));
         passed(&hardened.output().unwrap());
