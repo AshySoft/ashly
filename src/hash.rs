@@ -8,14 +8,14 @@ const PAIR: usize = 16;
 const LANES: usize = 3;
 
 struct Secrets {
-    text: [u64; LANES + 1],
+    text: [u64; 2 * LANES],
     number: u64,
 }
 
 impl Secrets {
     fn drawn() -> Self {
         let random = RandomState::new();
-        Self { text: array::from_fn(|at| random.hash_one(at)), number: random.hash_one(LANES + 1) }
+        Self { text: array::from_fn(|at| random.hash_one(at)), number: random.hash_one(2 * LANES) }
     }
 }
 
@@ -53,7 +53,7 @@ pub(crate) fn text(bytes: &[u8]) -> u64 {
     hashed(&SECRETS.text, bytes)
 }
 
-fn hashed(secrets: &[u64; LANES + 1], bytes: &[u8]) -> u64 {
+fn hashed(secrets: &[u64; 2 * LANES], bytes: &[u8]) -> u64 {
     let length = bytes.len();
     let mut state = secrets[0];
     let (first, last) = match length {
@@ -69,8 +69,8 @@ fn hashed(secrets: &[u64; LANES + 1], bytes: &[u8]) -> u64 {
     fold(secrets[0] ^ length as u64, fold(first ^ secrets[1], last ^ state))
 }
 
-fn long(secrets: &[u64; LANES + 1], bytes: &[u8]) -> u64 {
-    let mut lanes = [secrets[0]; LANES];
+fn long(secrets: &[u64; 2 * LANES], bytes: &[u8]) -> u64 {
+    let mut lanes = [secrets[0], secrets[LANES + 1], secrets[LANES + 2]];
     let mut left = bytes;
     while left.len() > PAIR * LANES {
         let (turn, rest) = left.split_at(PAIR * LANES);
@@ -105,7 +105,7 @@ fn half(bytes: &[u8]) -> u64 {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{SECRETS, Secrets, hashed, text};
+    use super::{LANES, SECRETS, Secrets, hashed, text};
 
     fn all_differ(keys: impl Iterator<Item = Vec<u8>>) {
         let keys: HashSet<Vec<u8>> = keys.collect();
@@ -160,14 +160,38 @@ mod tests {
         }
     }
 
+    const KNOWN: [u64; 2 * LANES] = [
+        0x2d35_8dcc_aa6c_78a5,
+        0x8bb8_4b93_962e_acc9,
+        0x4b33_a62e_d433_d4a3,
+        0x4d5a_2da5_1de1_aa47,
+        0x6a09_e667_f3bc_c908,
+        0xbb67_ae85_84ca_a73b,
+    ];
+
+    fn hashes(secrets: &[u64; 2 * LANES], second: u64) -> usize {
+        let key = |at: u64| [at, 1, at ^ KNOWN[1] ^ KNOWN[2], second, 2, 3, 4, 5].map(u64::to_le_bytes).concat();
+        (0..500).map(|at| hashed(secrets, &key(at))).collect::<HashSet<_>>().len()
+    }
+
     #[test]
     fn keys_written_to_share_one_hash_share_none_under_secrets_drawn_anew() {
-        let known = [0x2d35_8dcc_aa6c_78a5, 0x8bb8_4b93_962e_acc9, 0x4b33_a62e_d433_d4a3, 0x4d5a_2da5_1de1_aa47];
-        let key = |at: u64| [at, 1, at ^ known[1] ^ known[2], 1, 2, 3, 4, 5].map(u64::to_le_bytes).concat();
-        let keys: Vec<_> = (0..500).map(key).collect();
-        let hashes = |secrets| keys.iter().map(|key| hashed(secrets, key)).collect::<HashSet<_>>().len();
-        assert_eq!(hashes(&known), 1);
-        assert_eq!(hashes(&Secrets::drawn().text), 500);
+        let second = 1 ^ KNOWN[0] ^ KNOWN[4];
+        assert_eq!(hashes(&KNOWN, second), 1);
+        assert_eq!(hashes(&Secrets::drawn().text, second), 500);
         assert_ne!(Secrets::drawn().number, Secrets::drawn().number);
+    }
+
+    #[test]
+    fn keys_repeating_a_word_in_two_lanes_spread_since_each_lane_starts_from_a_secret_of_its_own() {
+        let joining = [
+            0xfb5f_ae0e_9bc8_7c39,
+            0x4cf7_356e_1755_26f3,
+            0xe579_49aa_349c_783f,
+            0xfbc1_d16d_3066_590f,
+            KNOWN[4],
+            KNOWN[5],
+        ];
+        assert_eq!(hashes(&joining, 1), 500);
     }
 }
