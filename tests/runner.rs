@@ -288,7 +288,10 @@ fn ran(arguments: &[&str], input: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("ashly runs");
-    ashly.stdin.take().expect("ashly reads its input").write_all(input.as_bytes()).expect("ashly takes its input");
+    let taken = ashly.stdin.take().expect("ashly reads its input").write_all(input.as_bytes());
+    if let Err(error) = taken {
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe, "ashly takes its input");
+    }
     ashly.wait_with_output().expect("ashly ends")
 }
 
