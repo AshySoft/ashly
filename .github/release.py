@@ -13,9 +13,9 @@ RELEASE = re.compile(r"chore\(release\): (\d+\.\d+\.\d+)")
 COMMIT = re.compile(r"(feat|fix|perf)(?:\(([^)]+)\))?(!)?: (.+)")
 TOPICS = {
     "Language": [
-        "analyzer", "budgets", "calls", "capabilities", "collector", "compiler", "constants", "control", "core",
-        "embedding", "errors", "forms", "interpreter", "liveness", "loading", "loops", "macros", "modules",
-        "patterns", "prelude", "printer", "reader", "stamps", "values", "vm",
+        "analyzer", "budgets", "calls", "capabilities", "cleanup", "collector", "compiled", "compiler", "constants",
+        "control", "core", "declarations", "embedding", "errors", "forms", "interpreter", "liveness", "loading",
+        "loops", "macros", "modules", "patterns", "prelude", "printer", "reader", "stamps", "values", "vm",
     ],
     "Core library": [
         "bits", "builtins", "collections", "functions", "generators", "lists", "methods", "numbers", "predicates",
@@ -23,8 +23,9 @@ TOPICS = {
         "vectors", "walk", "walks",
     ],
     "Standard library": [
-        "base64", "bytes", "compression", "csv", "decimal", "file", "hash", "hex", "http", "json", "math", "net",
-        "os", "process", "property", "random", "regex", "stats", "time", "tls", "toml", "url", "websocket", "yaml",
+        "base64", "bytes", "compression", "csv", "decimal", "file", "gzip", "hash", "hex", "http", "json", "math",
+        "net", "os", "process", "property", "random", "regex", "stats", "time", "tls", "toml", "url", "websocket",
+        "yaml",
     ],
     "Tools": [
         "build", "debugger", "fmt", "inspector", "lint", "profiler", "repl", "runner", "server", "site", "stickers",
