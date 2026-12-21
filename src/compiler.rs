@@ -284,17 +284,23 @@ impl<'a> Compiler<'a> {
     }
 
     fn emit_op(&mut self, op: Op, side: Side, at: Position) -> usize {
-        let State { open, code, depth, .. } = self.state();
-        while let Some(&(index, slot)) = open.last()
-            && slot >= *depth
-        {
-            code.variables[index].end = code.ops.len();
-            open.pop();
-        }
+        let depth = self.state().depth;
+        self.ended(depth);
+        let code = &mut self.state().code;
         code.ops.push(op);
         code.sides.push(side);
         code.positions.push(at);
         code.ops.len() - 1
+    }
+
+    fn ended(&mut self, depth: usize) {
+        let State { open, code, .. } = self.state();
+        while let Some(&(index, slot)) = open.last()
+            && slot >= depth
+        {
+            code.variables[index].end = code.ops.len();
+            open.pop();
+        }
     }
 
     fn unemit(&mut self) {
@@ -1000,6 +1006,7 @@ impl<'a> Compiler<'a> {
         if tail {
             return;
         }
+        self.ended(depth);
         if values > 0 {
             self.emit(Slow::Unwind { values, builders: 0 }, at);
         }

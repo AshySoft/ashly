@@ -323,3 +323,16 @@ fn an_argument_the_debugger_keeps_is_changed_in_place_and_its_frame_shows_the_ve
         "1: not of type :list: \"abcd\" [abort] | (grow \"ab\") | top level\n=> 1:46: not of type :list: \"abcd\""
     );
 }
+
+#[test]
+fn a_lets_variables_leave_its_frames_list_as_the_let_ends_though_its_value_takes_their_place() {
+    let seen = Rc::new(RefCell::new(String::new()));
+    let noted = Rc::clone(&seen);
+    let looked = step(move |interpreter, level| {
+        *noted.borrow_mut() = variables(interpreter, level, 0);
+        Restart::Abort
+    });
+    let mut session = debugged(vec![looked]);
+    session.load("(fn f () (let ((w (let ((u (list 6))) 9))) (first 'a) w))\n(f)");
+    assert_eq!(seen.take(), "w=9");
+}
