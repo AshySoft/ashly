@@ -365,7 +365,8 @@ pub(crate) enum Fallback {
 }
 
 pub(crate) struct Constructor {
-    base: Record,
+    pub(crate) base: Record,
+    pub(crate) maker: Symbol,
     open: Box<[bool]>,
     required: bool,
 }
@@ -379,6 +380,7 @@ pub(crate) struct Plan {
 impl Constructor {
     pub(crate) fn new(
         made_as: &Rc<Type>,
+        maker: Symbol,
         defaults: impl Iterator<Item = Option<Value>>,
         required: bool,
         symbols: &mut Symbols,
@@ -392,7 +394,7 @@ impl Constructor {
                 base.write(written);
             }
         }
-        Self { base, open: open.into(), required }
+        Self { base, maker, open: open.into(), required }
     }
 
     pub(crate) fn zero(&self) -> Fallback {
@@ -409,6 +411,7 @@ impl Constructor {
     pub(crate) fn is(&self, other: &Self) -> bool {
         let (held, others) = (&self.base, &other.base);
         Rc::ptr_eq(&held.made_as, &others.made_as)
+            && self.maker == other.maker
             && self.open == other.open
             && self.required == other.required
             && held.bytes == others.bytes

@@ -1303,9 +1303,14 @@ impl<'a> Analyzer<'a> {
             _ => None,
         };
         let required = keys.iter().any(|key| matches!(key.default.kind, Kind::Missing(_)));
-        let constructor =
-            Constructor::new(&made_as, keys.iter().map(constant), required, &mut self.interpreter.symbols);
-        let constructor = Some(self.interpreter.symbols.construct(&name, &maker, constructor));
+        let constructor = Constructor::new(
+            &made_as,
+            maker.clone(),
+            keys.iter().map(constant),
+            required,
+            &mut self.interpreter.symbols,
+        );
+        let constructor = Some(self.interpreter.symbols.construct(&name, constructor));
         let read = |key: &Key| Node { at, kind: Kind::Local(Rc::clone(&key.local), Cell::new(false)) };
         let body = [Node { at, kind: Kind::Record(made_as, keys.iter().map(read).collect()) }];
         self.function = outer;
@@ -1537,10 +1542,13 @@ impl<'a> Analyzer<'a> {
             Item::Number(_) => item.read(&[0; 8]),
             Item::Any => unreachable!("a field packs no vector of any values"),
             Item::Record(made_as) => {
-                match self.interpreter.symbols.constructor(&made_as.name).map(|made| made.zero()) {
-                    None | Some(Fallback::Required) => return Ok(None),
-                    Some(Fallback::Made(record)) => record,
-                    Some(Fallback::Computed) => return self.made_zero(made_as, count, at).map(Some),
+                let Some(constructor) = self.interpreter.symbols.constructor(&made_as.name).cloned() else {
+                    return Ok(None);
+                };
+                match constructor.zero() {
+                    Fallback::Required => return Ok(None),
+                    Fallback::Made(record) => record,
+                    Fallback::Computed => return self.made_zero(&constructor, count, at).map(Some),
                 }
             }
         };
@@ -1555,14 +1563,14 @@ impl<'a> Analyzer<'a> {
         Ok(Some(constant(gathered(item, &bytes, count), at)))
     }
 
-    fn made_zero(&mut self, made_as: &Rc<Type>, count: Option<usize>, at: Position) -> Analysis<Box<Node>> {
-        let made = Value::list(&[Value::Symbol(made_as.name.clone())]);
+    fn made_zero(&mut self, constructor: &Constructor, count: Option<usize>, at: Position) -> Analysis<Box<Node>> {
+        let made = Value::list(&[Value::Symbol(constructor.maker.clone())]);
         let form = match count {
             None => made,
             Some(count) => {
                 let [quote, collect, take, produce, vector] =
                     ["quote", "collect", "take", "produce", "vector"].map(|name| self.interpreter.symbols.core(name));
-                let quoted = Value::list(&[Value::Symbol(quote), Value::Symbol(made_as.name.clone())]);
+                let quoted = Value::list(&[Value::Symbol(quote), Value::Symbol(constructor.base.made_as.name.clone())]);
                 let count = Value::Integer(i64::try_from(count).unwrap_or(i64::MAX));
                 let made = Value::list(&[Value::Symbol(take), Value::list(&[Value::Symbol(produce), made]), count]);
                 let into = Value::list(&[Value::Symbol(vector), quoted]);

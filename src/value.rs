@@ -683,7 +683,7 @@ impl Symbols {
         made_as
     }
 
-    pub(crate) fn construct(&mut self, name: &Symbol, maker: &Symbol, constructor: Constructor) -> Rc<Constructor> {
+    pub(crate) fn construct(&mut self, name: &Symbol, constructor: Constructor) -> Rc<Constructor> {
         let constructor = match self.constructors.get(name) {
             Some(known) if known.is(&constructor) => Rc::clone(known),
             _ => {
@@ -692,7 +692,7 @@ impl Symbols {
                 constructor
             }
         };
-        self.makers.insert(maker.clone(), Rc::clone(&constructor));
+        self.makers.insert(constructor.maker.clone(), Rc::clone(&constructor));
         constructor
     }
 
