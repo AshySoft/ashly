@@ -1,8 +1,6 @@
 name: Test the library and runner
 
 on:
-  push:
-    branches: [dev]
   pull_request:
   workflow_dispatch:
   workflow_call:
