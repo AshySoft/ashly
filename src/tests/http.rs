@@ -391,13 +391,17 @@ fn server(handler: &str) -> Server {
     Server { port, stop, errors, ended }
 }
 
+fn asked(port: u16, request: &str) -> String {
+    let mut stream = dialed(port);
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
+}
+
 impl Server {
     fn ask(&self, request: &str) -> String {
-        let mut stream = dialed(self.port);
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        answer
+        asked(self.port, request)
     }
 
     fn stopped(self) -> (String, String) {
@@ -497,22 +501,25 @@ fn serve_takes_an_open_listener_and_closes_it_however_it_ends() {
         }
     });
     let flag = interpreter.stop_flag();
-    let text = "(require (ashly http)) (require (ashly net))
-                (let ((listener (net:listen \"127.0.0.1\" 0)))
-                  (defer (print (string listener)))
-                  (print \"serving\")
-                  (http:serve listener 'handle))";
-    let (shown, (serving, closed)) = thread::scope(|scope| {
+    let text = format!(
+        "(require (ashly http)) (require (ashly net))\n{HANDLER}
+         (let ((listener (net:listen \"127.0.0.1\" 0)))
+           (defer (print (string listener)))
+           (print (get (net:local listener) :port))
+           (http:serve listener 'handle))"
+    );
+    let (shown, (answer, closed)) = thread::scope(|scope| {
         let stopper = scope.spawn(move || {
-            let serving = heard.recv_timeout(Duration::from_secs(10));
+            let port = heard.recv_timeout(Duration::from_secs(10));
+            let answer = port.map(|port| asked(port.replace('_', "").parse().unwrap(), "GET / HTTP/1.1\r\n\r\n"));
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
-            (serving, heard.recv_timeout(Duration::from_secs(10)))
+            (answer, heard.recv_timeout(Duration::from_secs(10)))
         });
-        let shown = super::shown(interpreter.load(text));
+        let shown = super::shown(interpreter.load(&text));
         (shown, stopper.join().unwrap())
     });
     assert!(shown.ends_with(": stopped"), "{shown}");
-    assert_eq!(serving.as_deref(), Ok("serving"));
+    assert!(answer.as_deref().is_ok_and(|answer| answer.starts_with("HTTP/1.1 200 OK\r\n")), "{answer:?}");
     assert!(closed.as_deref().is_ok_and(|line| line.starts_with("#[closed listener 127.0.0.1:")), "{closed:?}");
 }
 
