@@ -1919,11 +1919,13 @@ fn quote(parts: &[&Value], at: Position) -> Analysis<Kind> {
     Ok(Kind::Constant(datum.clone()))
 }
 
-fn held(value: &Value) -> Option<(*const (), u32)> {
+pub(crate) fn held(value: &Value) -> Option<(*const (), u32)> {
     match value {
         Value::Cons(cell) | Value::Comma(cell) | Value::CommaAt(cell) => Some((Rc::as_ptr(cell).cast(), 0)),
         Value::Table(stamp, table) | Value::Set(stamp, table) => Some((Rc::as_ptr(table).cast(), *stamp)),
         Value::Vector(stamp, vector) => Some((Rc::as_ptr(vector).cast(), *stamp)),
+        Value::String(stamp, text) => Some((Rc::as_ptr(text).cast(), *stamp)),
+        Value::Record(record) => Some((Rc::as_ptr(record).cast(), 0)),
         _ => None,
     }
 }

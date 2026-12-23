@@ -5,6 +5,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{iter, mem};
 
+use crate::analyzer::held;
 use crate::builtins::{
     self, Builtin, Comparison, Operator as Operation, Range, equal, equal_atoms, same_strings, truth,
 };
@@ -2145,23 +2146,28 @@ impl Interpreter {
 
     fn update(&mut self, Update { holder, builtin, count }: Update) -> Result<(), Error> {
         let start = self.machine.stack.len() - count;
-        self.hold(holder, Value::Empty);
+        let given = held(&self.machine.stack[start]);
+        let unset = given.is_some() && given == held(&self.holding(holder).borrow());
+        if unset {
+            self.hold(holder, Value::Empty);
+        }
         let updated = self.builtin(builtin, count);
-        self.hold(holder, self.machine.stack[start].clone());
+        if unset || updated.is_ok() {
+            self.hold(holder, self.machine.stack[start].clone());
+        }
         updated
     }
 
-    fn hold(&mut self, holder: Holder, value: Value) {
+    fn holding(&self, holder: Holder) -> &Rc<RefCell<Value>> {
         match holder {
-            Holder::Cell(cell) => {
-                let cell = Rc::clone(self.machine.cell(cell).cell());
-                self.assign(&cell, value);
-            }
-            Holder::Captured(index) => {
-                let cell = Rc::clone(self.machine.current.captured(index).cell());
-                self.assign(&cell, value);
-            }
+            Holder::Cell(cell) => self.machine.cell(cell).cell(),
+            Holder::Captured(index) => self.machine.current.captured(index).cell(),
         }
+    }
+
+    fn hold(&mut self, holder: Holder, value: Value) {
+        let cell = Rc::clone(self.holding(holder));
+        self.assign(&cell, value);
     }
 
     fn make(&mut self, Make { global, plan, keywords }: &Make, count: usize, tail: bool) -> Result<(), Error> {
