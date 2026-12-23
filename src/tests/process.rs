@@ -27,6 +27,22 @@ fn process(text: &str) -> String {
 }
 
 #[cfg(unix)]
+#[test]
+fn an_append_after_a_program_replaced_the_file_goes_to_the_new_one() {
+    let path = std::env::temp_dir().join(format!("ashly-replaced-{}", std::process::id()));
+    let text = format!(
+        "(require (ashly file))
+         (file:append \"one \" {path:?})
+         (process:run (list \"sh\" \"-c\" \"printf 'two ' > $0.new && mv $0.new $0\" {path:?}))
+         (file:append \"three\" {path:?})"
+    );
+    process(&text);
+    let left = fs::read_to_string(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(left, "two three");
+}
+
+#[cfg(unix)]
 fn complaining(text: &str) -> (String, String) {
     let _turn = one_at_a_time();
     let mut interpreter = interpreter();

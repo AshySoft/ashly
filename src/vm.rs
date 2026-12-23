@@ -2092,6 +2092,7 @@ impl Interpreter {
         if let Builtin::Process(program) = builtin {
             let Self { machine, symbols, errors, left, stop, outside, .. } = self;
             let mut say = |text: &str| printed(errors, left, stop, &Value::string(text.to_owned()), "");
+            outside.close();
             let reach = &outside.reach;
             let value = process::compute(program, name, &machine.stack[start..], symbols, stop, reach, &mut say)?;
             return Ok(value);
