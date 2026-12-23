@@ -1766,7 +1766,7 @@ fn either(test: &Node) -> Option<(&Node, &Node)> {
     else {
         return None;
     };
-    (!held.captured.get() && Rc::ptr_eq(held, tested) && Rc::ptr_eq(held, chosen)).then_some((value, second))
+    (held.uses.get() == 2 && Rc::ptr_eq(held, tested) && Rc::ptr_eq(held, chosen)).then_some((value, second))
 }
 
 fn small(node: &Node) -> Option<i16> {

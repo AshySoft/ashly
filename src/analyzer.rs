@@ -141,6 +141,7 @@ pub(crate) struct Local {
     pub(crate) name: Symbol,
     pub(crate) owner: usize,
     pub(crate) captured: Cell<bool>,
+    pub(crate) uses: Cell<usize>,
     pub(crate) slot: Cell<usize>,
     watched: Option<Rc<Watched>>,
 }
@@ -570,6 +571,7 @@ impl<'a> Analyzer<'a> {
 
     fn variable(&mut self, name: &Symbol) -> Variable {
         if let Some((_, local)) = self.named.get(name).and_then(|places| places.last()).map(|&at| &self.locals[at]) {
+            local.uses.set(local.uses.get() + 1);
             if local.owner != self.function {
                 local.captured.set(true);
             }
@@ -583,8 +585,8 @@ impl<'a> Analyzer<'a> {
     }
 
     fn watched_local(&mut self, name: Symbol, watched: Option<Rc<Watched>>) -> Rc<Local> {
-        let (owner, captured, slot) = (self.function, Cell::new(false), Cell::new(0));
-        let local = Rc::new(Local { name: name.clone(), owner, captured, slot, watched });
+        let (owner, captured, uses, slot) = (self.function, Cell::new(false), Cell::new(0), Cell::new(0));
+        let local = Rc::new(Local { name: name.clone(), owner, captured, uses, slot, watched });
         self.named.entry(name.clone()).or_default().push(self.locals.len());
         self.locals.push((name, Rc::clone(&local)));
         local
