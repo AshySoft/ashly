@@ -82,6 +82,7 @@ fn what_is_read_again_is_still_there() {
         ("(fn f (v :w (put v 0 9)) (list v w)) (list (f [1]) (f [1] :w 2))", "(([1] [9]) ([1] 2))"),
         ("(fn f (v (a :b (put a 0 9))) (list v a b)) (f 1 (list [1]))", "(1 [1] [9])"),
         ("(let ((v [1])) (case 1 (1 (put v 0 2)) (2 v)) v)", "[1]"),
+        ("(let ((v [1])) (put v 0 2) (block a (block b (call (fn () (return b 1))) (return a 2)) v))", "[1]"),
         ("(let ((v [1])) (if (get v 0) (if false v (put v 0 2)) v))", "[2]"),
         ("(let ((v [1])) `(,(put v 0 2) ,v ,@(list v)))", "([2] [1] [1])"),
         ("(let ((v [1])) (list {a (put v 0 2) b v} (list (list v)...)))", "({a [2] b [1]} ([1]))"),

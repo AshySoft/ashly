@@ -175,7 +175,9 @@ impl Liveness {
         }
         self.blocks.push((Rc::as_ptr(block), live.clone()));
         self.body(body, live);
-        self.blocks.pop();
+        if let Some((_, after)) = self.blocks.pop().filter(|_| block.nonlocal.get()) {
+            live.join(&after);
+        }
         self.kept.truncate(kept);
     }
 
