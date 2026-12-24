@@ -178,15 +178,15 @@ impl Outside {
             (Read::Exit, [status]) => Err(standard::exit(status)),
             (Read::Write, [data, path, at]) => {
                 self.write(data, path, at)?;
-                Ok(mem::replace(data, Value::Empty))
+                Ok(data.clone())
             }
             (Read::Append, [data, path]) => {
                 self.append(data, path)?;
-                Ok(mem::replace(data, Value::Empty))
+                Ok(data.clone())
             }
             (Read::Resize, [path, size]) => {
                 self.resize(path, size)?;
-                Ok(mem::replace(path, Value::Empty))
+                Ok(path.clone())
             }
             (Read::Replace, [data, path]) => {
                 {
@@ -197,15 +197,15 @@ impl Outside {
                     self.kept = None;
                     writing::replace(&path, &pieces).map_err(|error| Fault::CannotWrite(shown(&given), error))?;
                 }
-                Ok(mem::replace(data, Value::Empty))
+                Ok(data.clone())
             }
             (Read::MakeDirectory | Read::Remove, [path]) => {
                 self.change(read, path)?;
-                Ok(mem::replace(path, Value::Empty))
+                Ok(path.clone())
             }
             (Read::Rename | Read::Copy, [path, new]) => {
                 self.move_or_copy(read, path, new)?;
-                Ok(mem::replace(new, Value::Empty))
+                Ok(new.clone())
             }
             _ => Err(Fault::ArgumentCount(culprit(name))),
         }

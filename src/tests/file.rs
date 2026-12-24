@@ -48,6 +48,19 @@ fn file_is_loaded_by_a_file_that_asks_for_it() {
 }
 
 #[test]
+fn a_variable_given_to_a_change_of_a_file_keeps_its_value() {
+    let directory = emptied("kept");
+    let changes = format!(
+        "(fn f (data path new)
+           (file:write data path 0) (file:append data path) (file:resize path 2) (file:replace data path)
+           (file:copy path new) (file:remove new) (file:rename path new) (file:make-directory path)
+           (list data path new))
+         (= (f \"a\" \"{directory}/a\" \"{directory}/b\") '(\"a\" \"{directory}/a\" \"{directory}/b\"))"
+    );
+    assert_eq!(file(&changes), "true");
+}
+
+#[test]
 fn read_fills_a_buffer_with_the_files_bytes_from_a_position() {
     let long = format!("{}/long.bin", made("read"));
     for (length, at) in [(0, 0), (1, 0), (5, 3), (8192, 0), (8193, 1), (16_384, 100), (LENGTH - 7, 7), (0, LENGTH)] {
