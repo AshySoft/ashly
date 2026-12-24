@@ -1995,7 +1995,7 @@ VIEW is a title, a type, the first lines and how many are left."
   (find-file-other-window (expand-file-name path (ashly--connection-root connection)))
   (goto-char (point-min))
   (forward-line (1- line))
-  (move-to-column (1- column)))
+  (goto-char (min (+ (point) (1- column)) (line-end-position))))
 
 (defun ashly--inspector-live ()
   "The connection of the current inspector, or an error when it has ended."
