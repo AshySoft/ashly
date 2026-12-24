@@ -49,7 +49,7 @@ fn file_is_loaded_by_a_file_that_asks_for_it() {
 
 #[test]
 fn a_variable_given_to_a_change_of_a_file_keeps_its_value() {
-    let directory = emptied("kept");
+    let directory = emptied("given");
     let changes = format!(
         "(fn f (data path new)
            (file:write data path 0) (file:append data path) (file:resize path 2) (file:replace data path)
