@@ -4,6 +4,12 @@ Every release of Ashly, newest first.
 
 ## Unreleased
 
+This release fixes bugs and adds no features. Three of the bugs changed what a script did without giving an error, so update from 0.2.0 if yours does any of these:
+
+- It passes a variable to `file:write`, `file:append` or another function that changes a file, and reads the variable afterwards. The variable held `()` from then on.
+- It appends to a file, runs a program that replaces the file, and appends again. The second append was lost.
+- It has an `if` whose test is a `let` that gives its variable when it is true and tests it again when it is false. The `if` could take the wrong branch.
+
 ## 0.2.0 - 2026-12-13
 
 ### Highlights
