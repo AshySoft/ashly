@@ -90,6 +90,7 @@ fn private(options: &mut OpenOptions) -> &mut OpenOptions {
 
 pub(crate) fn rewritten_whole(path: &Path, text: &str) -> io::Result<()> {
     made(path)?;
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let temporary = path.with_file_name(format!("{name}-{}", process::id()));
     let _ = fs::remove_file(&temporary);
@@ -146,7 +147,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_history_is_private_in_a_private_folder_and_keeps_a_mode_its_user_set() {
+    fn the_history_is_private_in_a_private_folder_and_keeps_a_mode_its_user_set_and_a_link_to_it() {
         use std::os::unix::fs::PermissionsExt;
 
         let file = place("modes");
@@ -160,6 +161,13 @@ mod tests {
         let (mut history, _) = History::open(Some(file.clone()));
         assert_eq!(history.add("(b)"), None);
         assert_eq!((mode(&file), mode(folder)), (0o640, 0o750));
+        let linked = folder.join("linked");
+        fs::rename(&file, &linked).expect("the file moves");
+        std::os::unix::fs::symlink("linked", &file).expect("a link names it");
+        assert_eq!(history.add("(a)"), None);
+        History::open(Some(file.clone()));
+        assert_eq!(fs::read_to_string(&linked).expect("the file is rewritten"), "(b)\n(a)\n");
+        assert!(file.is_symlink());
         fs::remove_dir_all(folder.parent().expect("a directory")).ok();
     }
 
