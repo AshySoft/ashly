@@ -19,11 +19,11 @@ TOPICS = {
     ],
     "Core library": [
         "bits", "builtins", "collections", "functions", "generators", "lists", "methods", "numbers", "predicates",
-        "print", "records", "sequences", "series", "sets", "sort", "streams", "strings", "symbols", "tables", "types",
+        "print", "put", "records", "sequences", "series", "sets", "sort", "streams", "strings", "symbols", "tables", "types",
         "vectors", "walk", "walks",
     ],
     "Standard library": [
-        "base64", "bytes", "compression", "csv", "decimal", "file", "gzip", "hash", "hex", "http", "json", "math",
+        "base64", "bytes", "compression", "csv", "decimal", "file", "files", "gzip", "hash", "hex", "http", "json", "math",
         "net", "os", "process", "property", "random", "regex", "stats", "time", "tls", "toml", "url", "websocket",
         "yaml",
     ],
