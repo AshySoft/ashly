@@ -4,6 +4,15 @@ Every release of Ashly, newest first.
 
 ## Unreleased
 
+This release fixes bugs and adds no features. Four of the bugs gave a wrong result without an error, so update if your script does any of these:
+
+- It appends to a log that another program renames while the script runs, as log rotation does. The appends kept going to the renamed file. They now start a new one.
+- It gives `random:shuffle` a string of 80 characters or more. The result was a list of copies of the string. It is now the error that a shorter string has always given.
+- It reads times with `time:parse`. Seconds from 61 to 99 were read as 59. They are now an error.
+- It writes a table with the key `<<` as YAML. `yaml:parse` read that key back as a merge, so the data changed.
+
+Saving a REPL session also keeps a symbolic link in place, where it used to leave a plain file. In Emacs, `indent-region` lays out quoted data as `ashly fmt` does, and stickers work after a tab or a wide character.
+
 ## 0.2.1 - 2026-12-24
 
 ### Highlights
