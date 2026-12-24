@@ -3411,14 +3411,14 @@ With STICKER, the first of that sticker's."
 (defun ashly-replay-next-of-sticker ()
   "Show the next recording of the sticker whose recording shows."
   (interactive)
-  (ashly--replay-move (ashly--replay-find (1+ ashly--replay-at) 1 (ashly--replay-sticker))
-                      "No later recording of this sticker"))
+  (let ((sticker (ashly--replay-sticker)))
+    (ashly--replay-move (ashly--replay-find (1+ ashly--replay-at) 1 sticker) "No later recording of this sticker")))
 
 (defun ashly-replay-previous-of-sticker ()
   "Show the previous recording of the sticker whose recording shows."
   (interactive)
-  (ashly--replay-move (ashly--replay-find (1- ashly--replay-at) -1 (ashly--replay-sticker))
-                      "No earlier recording of this sticker"))
+  (let ((sticker (ashly--replay-sticker)))
+    (ashly--replay-move (ashly--replay-find (1- ashly--replay-at) -1 sticker) "No earlier recording of this sticker")))
 
 (defun ashly-replay-first ()
   "Show the first recording."
