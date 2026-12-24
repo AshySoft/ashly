@@ -2618,7 +2618,7 @@ They replace the entries shown from FROM on, and the header is read afresh."
   (let ((connection (ashly--trace-live))
         (buffer (current-buffer))
         (start (copy-marker (button-start button)))
-        (from (ashly--trace-from)))
+        (from (1+ (get-text-property (1- (button-start button)) 'ashly-entry))))
     (ashly--send connection (list :trace-entries from)
                  (lambda (ok value)
                    (if (not ok)
