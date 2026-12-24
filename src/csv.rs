@@ -206,7 +206,7 @@ fn written(out: &mut String, field: &Value, alone: bool) -> Result<(), Fault> {
     if text.contains('\0') {
         return Err(Fault::HoldsNul(culprit(field)));
     }
-    if text.contains([',', '"', '\r', '\n']) || (alone && text.is_empty()) {
+    if text.contains([',', '"', '\r', '\n']) || text.starts_with('\u{feff}') || (alone && text.is_empty()) {
         out.push('"');
         out.push_str(&text.replace('"', "\"\""));
         out.push('"');

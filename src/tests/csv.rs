@@ -186,7 +186,7 @@ fn string_refuses_what_csv_cannot_hold() {
 #[test]
 fn what_string_writes_parse_reads_back() {
     let rows = format!(
-        "(list (list \"a,b\" \"say \\\"hi\\\"\" \"x\\ny\" {} \"\" \" s \" \"1\u{a0}000\") (list \"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\"))",
+        "(list (list \"\u{feff}a\" \"a,b\" \"say \\\"hi\\\"\" \"x\\ny\" {} \"\" \" s \" \"1\u{a0}000\") (list \"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\" \"8\"))",
         literal("c\r\nd")
     );
     assert_eq!(csv(&format!("(= (csv:parse (csv:string {rows})) {rows})")), "true");
