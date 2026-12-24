@@ -12,6 +12,8 @@ concurrency:
 
 env:
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+  CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+  CC_aarch64_unknown_linux_musl: musl-gcc
 
 jobs:
   tag:
@@ -88,8 +90,11 @@ jobs:
       matrix:
         include:
           - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-26.04-arm, target: aarch64-unknown-linux-musl }
           - { runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
           - { runner: macos-26-intel, target: x86_64-apple-darwin }
+          - { runner: macos-latest, target: aarch64-apple-darwin }
     env:
       VERSION: ${{ needs.tag.outputs.version }}
     steps:
