@@ -725,9 +725,7 @@ pub(crate) fn framed(at: Position, paths: &[Arc<str>]) -> String {
 const fn core_module(source: u32) -> Option<&'static str> {
     match source {
         CORE_SOURCE => Some(modules::CORE),
-        OS => Some(modules::OS),
-        RANDOM => Some(modules::RANDOM),
-        REGEX => Some(modules::REGEX),
+        _ if is_core(source) => Some(modules::BUILTIN_MODULES[home(source) - OS as usize]),
         _ => None,
     }
 }
