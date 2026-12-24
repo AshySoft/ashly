@@ -419,6 +419,18 @@ fn reads_and_writes_share_the_file_kept_open() {
 }
 
 #[test]
+fn an_append_after_another_program_renamed_the_file_makes_a_new_one() {
+    let directory = emptied("renamed");
+    let (path, renamed) = (format!("{directory}/log"), format!("{directory}/log.1"));
+    let mut interpreter = interpreter();
+    let (from, to) = (path.clone(), renamed.clone());
+    interpreter.print(move |_| fs::rename(&from, &to).unwrap());
+    let text = format!("(file:append \"one\" {path:?}) (print 1) (file:append \"two\" {path:?})");
+    assert_eq!(shown(interpreter.load(&format!("(require (ashly file)) {text}"))), "\"two\"");
+    assert_eq!((bytes(&renamed), bytes(&path)), (b"one".to_vec(), b"two".to_vec()));
+}
+
+#[test]
 fn replace_makes_a_file_hold_exactly_its_data_and_leaves_nothing_beside_it() {
     let directory = emptied("replace");
     let path = format!("{directory}/whole");

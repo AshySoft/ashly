@@ -4,7 +4,7 @@ mod units {
     use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions};
     use std::io;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
     use std::path::Path;
 
     use crate::vector::Element;
@@ -91,6 +91,10 @@ mod units {
 
     pub(crate) fn ordinary(permissions: &Permissions) -> Permissions {
         Permissions::from_mode(permissions.mode() & 0o777)
+    }
+
+    pub(crate) fn identity(found: io::Result<Metadata>) -> Option<(u64, u64)> {
+        found.ok().map(|found| (found.dev(), found.ino()))
     }
 
     pub(crate) fn sync_directory(directory: &Path) {
@@ -211,10 +215,14 @@ mod units {
         permissions.clone()
     }
 
+    pub(crate) fn identity(_: io::Result<Metadata>) -> Option<(u64, u64)> {
+        None
+    }
+
     pub(crate) fn sync_directory(_: &Path) {}
 }
 
 pub(crate) use units::{
-    ELEMENT, SLASH, Unit, already_exists, code_points, is_a_directory, made_private, name, not_found, ordinary,
-    permissions, private, read_at, remove_entry, root, separates, sync_directory, text, units, written,
+    ELEMENT, SLASH, Unit, already_exists, code_points, identity, is_a_directory, made_private, name, not_found,
+    ordinary, permissions, private, read_at, remove_entry, root, separates, sync_directory, text, units, written,
 };

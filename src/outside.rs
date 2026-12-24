@@ -71,6 +71,7 @@ struct Kept {
     file: File,
     access: Access,
     readable: bool,
+    identity: Option<(u64, u64)>,
 }
 
 pub(crate) struct Outside {
@@ -281,13 +282,15 @@ impl Outside {
             if file.metadata().map_err(cannot)?.is_dir() {
                 return Err(cannot(system::is_a_directory()));
             }
-            self.kept = Some(Kept { path: path.to_owned(), file, access: Access::Read, readable: true });
+            self.kept =
+                Some(Kept { path: path.to_owned(), file, access: Access::Read, readable: true, identity: None });
         }
         Ok(&self.kept.as_ref().expect("a file was kept").file)
     }
 
     fn opened(&mut self, path: &Path, access: Access, create: bool) -> io::Result<&File> {
-        if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.access == access) {
+        let named = |kept: &Kept| kept.identity.is_some() && system::identity(fs::metadata(path)) == kept.identity;
+        if !self.kept.as_ref().is_some_and(|kept| kept.path == path && kept.access == access && named(kept)) {
             let mut options = OpenOptions::new();
             options.read(true).create(create);
             if access == Access::Append {
@@ -301,7 +304,8 @@ impl Outside {
                 }
                 opened => (opened?, true),
             };
-            self.kept = Some(Kept { path: path.to_owned(), file, access, readable });
+            let identity = system::identity(file.metadata());
+            self.kept = Some(Kept { path: path.to_owned(), file, access, readable, identity });
         }
         Ok(&self.kept.as_ref().expect("a file was kept").file)
     }
