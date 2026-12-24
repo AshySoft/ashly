@@ -1488,6 +1488,23 @@
     "field-template": {
       "patterns": [
         {
+          "begin": ",@?(?=[(\\[{])",
+          "end": "(?<=[)\\]}])",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "match": ",@?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "constant.language.ashly"
+            }
+          }
+        },
+        {
           "include": "#comment"
         },
         {
@@ -1600,6 +1617,23 @@
     "params-template": {
       "patterns": [
         {
+          "begin": ",@?(?=[(\\[{])",
+          "end": "(?<=[)\\]}])",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "match": ",@?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "constant.language.ashly"
+            }
+          }
+        },
+        {
           "include": "#comment"
         },
         {
@@ -1676,6 +1710,23 @@
     },
     "pattern-template": {
       "patterns": [
+        {
+          "begin": ",@?(?=[(\\[{])",
+          "end": "(?<=[)\\]}])",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "match": ",@?(float32\\-max|float32\\-min|float64\\-max|float64\\-min|uint16\\-max|uint16\\-min|uint32\\-max|uint32\\-min|uint64\\-max|uint64\\-min|int16\\-max|int16\\-min|int32\\-max|int32\\-min|int64\\-max|int64\\-min|uint8\\-max|uint8\\-min|int8\\-max|int8\\-min|version)(?=[\\s()\\[\\]{}\\\"'`,;]|$)",
+          "captures": {
+            "1": {
+              "name": "constant.language.ashly"
+            }
+          }
+        },
         {
           "include": "#comment"
         },
