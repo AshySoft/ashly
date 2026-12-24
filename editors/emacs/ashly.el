@@ -2987,7 +2987,7 @@ A cell is a string or a cons of its text and the place its button goes to."
   "STICKER's number and the line and column where its form starts."
   (save-excursion
     (goto-char (overlay-start sticker))
-    (list (overlay-get sticker 'ashly-sticker) (line-number-at-pos nil t) (1+ (current-column)))))
+    (list (overlay-get sticker 'ashly-sticker) (line-number-at-pos nil t) (1+ (- (point) (line-beginning-position))))))
 
 (defun ashly--stuck (connection request start end &optional note)
   "REQUEST, loading or compiling the text from START to END, with its stickers.
