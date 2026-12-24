@@ -1,7 +1,7 @@
 ;;; ashly.el --- Major mode and REPL client for the ashly language  -*- lexical-binding: t; -*-
 
 ;; Author: AshySoft
-;; Version: 0.2.1
+;; Version: 0.2.2
 ;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: languages, lisp
 ;; URL: https://github.com/AshySoft/ashly

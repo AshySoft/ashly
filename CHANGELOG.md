@@ -4,6 +4,10 @@ Every release of Ashly, newest first.
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-24
+
+### Highlights
+
 This release fixes bugs and adds no features. Four of the bugs gave a wrong result without an error, so update if your script does any of these:
 
 - It appends to a log that another program renames while the script runs, as log rotation does. The appends kept going to the renamed file. They now start a new one.
@@ -12,6 +16,41 @@ This release fixes bugs and adds no features. Four of the bugs gave a wrong resu
 - It writes a table with the key `<<` as YAML. `yaml:parse` read that key back as a merge, so the data changed.
 
 Saving a REPL session also keeps a symbolic link in place, where it used to leave a plain file. In Emacs, `indent-region` lays out quoted data as `ashly fmt` does, and stickers work after a tab or a wide character.
+
+### Language
+
+#### Bug fixes
+
+- a frame of a standard module shown with --core-frames names its module, where only those of ashly/os, random and regex had
+- a return out of many nested bodies with deferred forms takes time in proportion to their number, where it looked for its block and cleared every register again after each
+
+### Standard library
+
+#### Bug fixes
+
+- yaml:string writes the string << in quotes, where yaml:parse read it back as a merge key
+- csv:string quotes a field starting with U+FEFF, where csv:parse refused text whose first field did
+- random:shuffle refuses a string of 80 characters or more as it does a shorter one, where it gave a list of copies of the string
+- time:parse refuses the seconds 61 to 99, where it read them as 59 as it does a leap second's 60
+- file:append, write and resize open their path anew once another program has renamed, replaced or removed the file kept open, where they went on changing the old one
+
+### Tools
+
+#### Bug fixes
+
+- saving a session or rewriting a full history keeps a symbolic link at its path and writes the file it names, where a plain file took the link's place
+- test, lint and fmt given the directory / read the files below it, where they looked for them from the working directory
+- a debugger callback that replaces its interpreter ends the run with its error, where the run panicked, and the replacement runs on
+
+### Editors
+
+#### Bug fixes
+
+- a sticker after a tab or a wide character arms, its column sent in characters, where the column on the screen was sent
+- visiting a place from the inspector or the trace lands on its form after a tab or a wide character, where point stopped short of it
+- the trace buffer's more button shows the next entries while a traced call still runs, where it repeated the entries shown
+- N and P in a sticker replay showing no recording say so, where they ended in a Lisp type error
+- indent-region lays out data as ashly fmt does after a line closing one list and opening another, where it moved the line after it
 
 ## 0.2.1 - 2026-12-24
 
