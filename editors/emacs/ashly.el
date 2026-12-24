@@ -1050,11 +1050,33 @@ takes, computed when not given."
         (unless (or (and (bolp) (eolp)) (nth 3 ppss))
           (ashly-indent-line (calculate-lisp-indent ppss))))
       (let ((indent nil))
-        (while (progn (setq indent (lisp-indent-calc-next state))
+        (while (progn (setf (lisp-indent-state-stack state)
+                            (make-list (1+ (car (lisp-indent-state-ppss state))) nil))
+                      (setq indent (lisp-indent-calc-next state))
                       (< (point) end))
           (unless (or (and (bolp) (eolp)) (not indent))
             (ashly-indent-line indent)))))
     (move-marker end nil)))
+
+(defun ashly--inner-line-indent (open last)
+  "The indentation of the list at OPEN when LAST's line starts inside an element.
+It is the column of the list's second element, or of its first when the
+second starts a line of its own.  The value is nil for any other line."
+  (save-excursion
+    (goto-char last)
+    (beginning-of-line)
+    (let ((inside (syntax-ppss)))
+      (when (or (nth 3 inside) (cadr (memq open (nth 9 inside))))
+        (goto-char (1+ open))
+        (parse-partial-sexp (point) last 0 t)
+        (let ((first (point))
+              (end (line-end-position)))
+          (forward-sexp 1)
+          (parse-partial-sexp (point) last 0 t)
+          (when (> (point) end)
+            (goto-char first))
+          (backward-prefix-chars)
+          (current-column))))))
 
 (defun ashly-indent-function (indent-point state)
   "The `lisp-indent-function' of ashly, at INDENT-POINT with STATE.
@@ -1076,16 +1098,14 @@ core's form of that name."
       (parse-partial-sexp (point) calculate-lisp-indent-last-sexp 0 t)
       (if (and (nth 2 state) (not (looking-at "\\sw\\|\\s_")))
           (progn
-            (unless (> (save-excursion (forward-line 1) (point)) calculate-lisp-indent-last-sexp)
-              (goto-char calculate-lisp-indent-last-sexp)
-              (beginning-of-line)
-              (parse-partial-sexp (point) calculate-lisp-indent-last-sexp 0 t))
             (backward-prefix-chars)
             (current-column))
-        (let* ((name (buffer-substring-no-properties (point) (progn (forward-sexp 1) (point))))
+        (let* ((aligned (ashly--inner-line-indent open calculate-lisp-indent-last-sexp))
+               (name (buffer-substring-no-properties (point) (progn (forward-sexp 1) (point))))
                (method (cdr (assoc (or (ashly--after-core-prefix name) name) ashly-indent-specs))))
           (cond ((eq method 'defun) (lisp-indent-defform state indent-point))
-                ((integerp method) (lisp-indent-specform method state indent-point normal-indent)))))))))
+                ((integerp method) (lisp-indent-specform method state indent-point (or aligned normal-indent)))
+                (aligned))))))))
 
 ;;;; Connections
 
