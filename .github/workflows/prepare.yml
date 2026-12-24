@@ -72,6 +72,7 @@ jobs:
       - run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context='release tests' -f description='The whole test matrix passed on this release commit'
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/dev" -f sha="$SHA" -F force=false
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-$VERSION" > /dev/null 2>&1 || exit 0
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release-$VERSION"
 
   discard:
@@ -85,4 +86,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.commit.outputs.version }}
     steps:
-      - run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release-$VERSION"
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-$VERSION" > /dev/null 2>&1 || exit 0
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release-$VERSION"
