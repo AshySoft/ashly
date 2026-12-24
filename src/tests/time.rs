@@ -275,6 +275,7 @@ fn parse_reads_what_string_writes_and_rfc_3339() {
         assert_eq!(time(&format!("(time:parse {bad:?})")), format!("2:1: not a date or time: {bad:?}"), "{bad}");
     }
     assert_eq!(time("(time:parse \"2026-02-30\")"), "2:1: no such date: 2026-02-30");
+    assert_eq!(time("(time:parse \"10:20:61\")"), "2:1: no such time of day: 10:20:61");
     assert_eq!(kind("(time:parse \"x\")"), ":value");
     assert_eq!(time("(time:parse 5)"), "2:1: not of type :string: 5");
 }

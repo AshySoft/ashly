@@ -601,7 +601,7 @@
                                        (n (digits 1 9)))
                                    (* n (pow 10 (- 9 (- at from)))))
                                  0)))
-               (list hour minute (if second (min second 59) 0) fraction)))
+               (list hour minute (if second (if (= second 60) 59 second) 0) fraction)))
            (offset ()
              (if (or (next-is? "Z") (next-is? "z"))
                  0
