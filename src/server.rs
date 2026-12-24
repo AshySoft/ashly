@@ -1395,6 +1395,7 @@ mod tests {
             ("", r#"(:entry 1 "(print 'go) (let ((n 0)) (while (< n 3_000_000) (set n (+ n 1))) n)")"#),
             ("(:output \"go", "(:interrupt)"),
             ("(:debug 1", "(:debug-restart 2 1 1)"),
+            ("(:ok 1", "(:interrupt)"),
         ]);
         assert!(
             answers[1].starts_with(r#"(:debug 1 "1:"#)
