@@ -283,7 +283,7 @@ impl Interpreter {
         let m = &mut self.machine;
         let regions = m.catches.iter().rposition(|catch| catch.region.is_some() && catch.mark.waiting >= depth);
         if let Some(open) = regions {
-            if let Some(Pending::Error(dropped)) = m.deferring(open, Pending::Leave(depth, leaving)) {
+            if let Some(Pending::Error(dropped)) = m.deferring(open, Pending::Leave(depth, leaving), m.used()) {
                 self.carried.get_mut().release(dropped.held());
             }
             return Ok(());

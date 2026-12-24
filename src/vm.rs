@@ -103,7 +103,7 @@ pub(crate) struct Region {
 pub(crate) enum Pending {
     Value,
     Error(Error),
-    Return(Rc<Symbol>, Value),
+    Return(usize, Rc<Symbol>, Value),
     Leave(usize, Leaving),
 }
 
@@ -532,10 +532,14 @@ impl Machine {
         open.expect("a body that defers is open")
     }
 
-    pub(crate) fn deferring(&mut self, open: usize, pending: Pending) -> Option<Pending> {
+    pub(crate) fn used(&self) -> usize {
+        self.current.base + self.current.code.deepest
+    }
+
+    pub(crate) fn deferring(&mut self, open: usize, pending: Pending, used: usize) -> Option<Pending> {
         self.catches.truncate(open + 1);
         let mark = self.catches[open].mark;
-        self.unwind(mark);
+        self.unwind(mark, used);
         self.stack.push(Value::Empty);
         let region = self.catches[open].region.as_deref_mut().expect("a region is open");
         let stopping = matches!(&region.pending, Some(Pending::Error(error)) if ends(error));
@@ -543,13 +547,12 @@ impl Machine {
         if stops || !stopping { region.pending.replace(pending) } else { Some(pending) }
     }
 
-    fn unwind(&mut self, catch: Mark) {
-        let mut used = self.current.base + self.current.code.deepest;
+    fn unwind(&mut self, catch: Mark, mut used: usize) {
         while self.waiting.len() > catch.waiting
             && let Some(caller) = self.waiting.pop()
         {
             self.current = caller;
-            used = used.max(self.current.base + self.current.code.deepest);
+            used = used.max(self.used());
         }
         self.stack.clear_above(catch.stack, used);
         self.builders.truncate(catch.builders);
@@ -694,7 +697,8 @@ impl Interpreter {
             let catches = &self.machine.catches;
             match catches.iter().rposition(|catch| catch.catches(stopped)) {
                 Some(open) if catches[open].region.is_some() => {
-                    if let Some(Pending::Error(dropped)) = self.machine.deferring(open, Pending::Error(error)) {
+                    let used = self.machine.used();
+                    if let Some(Pending::Error(dropped)) = self.machine.deferring(open, Pending::Error(error), used) {
                         self.carried.get_mut().release(dropped.held());
                     }
                 }
@@ -709,7 +713,7 @@ impl Interpreter {
         let m = &mut self.machine;
         m.catches.truncate(open + 1);
         let catch = m.catches.pop().expect("a try is open");
-        m.unwind(catch.mark);
+        m.unwind(catch.mark, m.used());
         let (table, kind) = self.error_table(error);
         self.carried.get_mut().release(error.held());
         self.machine.stack.extend([table, kind]);
@@ -1919,26 +1923,29 @@ impl Interpreter {
     }
 
     fn thrown(&mut self, tag: Rc<Symbol>, value: Value) -> Result<(), Error> {
+        let named = |catch: &Catch| catch.tag.as_ref().is_some_and(|open| Rc::ptr_eq(open, &tag));
+        match self.machine.catches.iter().rposition(named) {
+            Some(index) => self.left(index, tag, value, self.machine.used()),
+            None => Err(self.fail(Fault::BlockExited(culprit(&*tag)))),
+        }
+    }
+
+    fn left(&mut self, index: usize, tag: Rc<Symbol>, value: Value, used: usize) -> Result<(), Error> {
         if self.machine.profiling {
             self.profile_frame();
         }
         let m = &mut self.machine;
-        let Some(index) =
-            m.catches.iter().rposition(|catch| catch.tag.as_ref().is_some_and(|open| Rc::ptr_eq(open, &tag)))
-        else {
-            return Err(self.fail(Fault::BlockExited(culprit(&*tag))));
-        };
         if let Some(open) = m.catches[index + 1..].iter().rposition(|catch| catch.region.is_some()) {
             let open = index + 1 + open;
             if m.catches[open].region.as_ref().is_some_and(|region| region.pending.is_some()) {
                 return Err(self.fail(Fault::LeftDeferred(culprit(&*tag))));
             }
-            m.deferring(open, Pending::Return(tag, value));
+            m.deferring(open, Pending::Return(index, tag, value), used);
             return Ok(());
         }
         let catch = m.catches.swap_remove(index);
         m.catches.truncate(index);
-        m.unwind(catch.mark);
+        m.unwind(catch.mark, used);
         m.stack.push(value);
         Ok(())
     }
@@ -1968,9 +1975,10 @@ impl Interpreter {
         let catch = m.catches.pop().expect("a body that defers is open");
         match catch.region.and_then(|region| region.pending) {
             Some(Pending::Error(error)) => Err(error),
-            Some(Pending::Return(tag, value)) => {
+            Some(Pending::Return(index, tag, value)) => {
                 m.pop();
-                self.thrown(tag, value)
+                let used = m.stack.len();
+                self.left(index, tag, value, used)
             }
             Some(Pending::Leave(depth, leaving)) => {
                 m.pop();
