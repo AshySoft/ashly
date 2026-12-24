@@ -21,7 +21,8 @@ pub(crate) fn files(paths: &[String]) -> Result<Vec<(String, String)>, String> {
         let shown = slashed(Path::new(path));
         let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", escaped_name(&shown)))?;
         if metadata.is_dir() {
-            walked(Path::new(path), shown.trim_end_matches('/'), &mut found)?;
+            let named = shown.trim_end_matches('/');
+            walked(Path::new(path), if named.is_empty() { "/" } else { named }, &mut found)?;
         } else if shown.ends_with(EXTENSION) {
             found.push(shown);
         } else {
@@ -49,7 +50,7 @@ fn walked(directory: &Path, shown: &str, found: &mut Vec<String>) -> Result<(), 
     }
     entries.sort_unstable_by(|(one, _), (other, _)| one.cmp(other));
     for (name, kind) in entries {
-        let path = if shown.is_empty() { name.clone() } else { format!("{shown}/{name}") };
+        let path = if matches!(shown, "" | "/") { format!("{shown}{name}") } else { format!("{shown}/{name}") };
         if kind.is_dir() {
             walked(&directory.join(&name), &path, found)?;
         } else if kind.is_file() && name.ends_with(EXTENSION) {
