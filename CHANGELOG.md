@@ -4,11 +4,61 @@ Every release of Ashly, newest first.
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-24
+
+### Highlights
+
 This release fixes bugs and adds no features. Three of the bugs changed what a script did without giving an error, so update from 0.2.0 if yours does any of these:
 
 - It passes a variable to `file:write`, `file:append` or another function that changes a file, and reads the variable afterwards. The variable held `()` from then on.
 - It appends to a file, runs a program that replaces the file, and appends again. The second append was lost.
 - It has an `if` whose test is a `let` that gives its variable when it is true and tests it again when it is false. The `if` could take the wrong branch.
+
+### Language
+
+#### Bug fixes
+
+- an interpreter a host's thread-local holds drops at its thread's end once the thread's list of noted structures has ended, collecting no noted structure then, where reading the ended list aborted the process
+- a variable read only after a block a function returns to keeps its value for that return, where bytecode read it as () once every other way through the block left past the reading
+- a test that is a let shaped as an or keeps its variable where more than the or reads it, where a third part naming it read another variable, so the wrong branch ran
+
+### Core library
+
+#### Bug fixes
+
+- a line, WebSocket frame or decompressed piece is given without moving the bytes held after it, where http:lines copied all that was left of its chunk twice for every line
+- each lane of the string hash starts from a secret of its own, two more drawn once in each process, so keys repeating a word in two lanes no longer share a hash once in 2^30 pairs
+- a record held in another's field by default is made by its maker, where one whose maker has a name of its own had failed as an undefined function
+- a variable set to a failing put, append or with of itself keeps what an argument of the call set it to, where bytecode had put its old value back over that
+
+### Standard library
+
+#### Bug fixes
+
+- a member's name, comment and extra field are passed as they arrive, where a header over many chunks was held and searched again from its start at every chunk
+- process:wait gives all the output not yet read when asked again after a stop, where what it had read before the stop was lost
+- process:lines searches a line a stop cut short on from where it ran out, where it searched it again from its start
+- a stop cutting os:input-bytes short leaves what it had read for the next read, where it was lost, and os:input-lines searches a cut line on from where it ran out
+- a relative program is found from a relative :directory, where the directory was joined twice
+- http:lines searches each chunk for a line's end once, where a line over many chunks was joined and searched again from its start at every chunk
+- an item of a body stream that is a list is a type error, where it was sent as the chunk that ends the body
+- a line of http:lines that is not text is passed as it is refused, where every later read failed on it again
+- a program that cannot start leaves the output of the process given as its input unread, where it was lost and reading it said it went to another process
+- a lookaround calling a group the pattern lacks is refused as not a pattern, where it panicked
+- a call of ashly/process closes the file kept open, so an append after a program replaced the file is not lost
+- a variable given to file:write, append, resize, replace, copy, rename, remove or make-directory keeps its value, where it became () once the file was changed
+
+### Tools
+
+#### Bug fixes
+
+- a let's variables leave a bytecode frame's list as the let ends, where the let's value had kept them listed reading that value
+
+### Editors
+
+#### Bug fixes
+
+- a long message from ashly is joined once it is whole and each message is taken without copying those after it, where all that had arrived was copied again at every piece and every message
 
 ## 0.2.0 - 2026-12-13
 
