@@ -587,6 +587,7 @@ fn plain(text: &str) -> bool {
         && matches!(resolved(text), Ok(Value::String(..)))
         && !"-?:,[]{}#&*!|>'\"%@` ".contains(first)
         && !text.starts_with("...")
+        && text != "<<"
         && !text.ends_with([' ', ':'])
         && !text.contains(": ")
         && !text.contains(" #")

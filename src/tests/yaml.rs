@@ -200,7 +200,7 @@ fn string_writes_block_style() {
 fn string_quotes_any_string_that_would_read_otherwise() {
     let strings = [
         "yes", "N", "Off", "1", "0x1f", ".5", "", "null", "~", " pad", "pad ", "a: b", "a #b", "#x", "-x", "...x",
-        "@x", "a:",
+        "@x", "a:", "<<",
     ];
     for text in strings {
         assert_eq!(written(&literal(text)), format!("{}\n", literal(text)), "{text:?}");
