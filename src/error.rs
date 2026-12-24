@@ -49,7 +49,7 @@ pub struct Position {
     pub column: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Error {
     message: String,
     unfinished: bool,
@@ -673,6 +673,10 @@ impl Error {
         self
     }
 
+    pub(crate) fn without_data(&self) -> Self {
+        Self { data: None, ..self.clone() }
+    }
+
     pub(crate) fn marked_debugged(mut self) -> Self {
         self.debugged = true;
         self
@@ -689,7 +693,9 @@ impl Error {
     }
 
     pub(crate) fn placed(mut self, paths: &[Arc<str>]) -> Self {
-        paths.clone_into(&mut self.paths);
+        if self.paths.is_empty() {
+            paths.clone_into(&mut self.paths);
+        }
         self
     }
 

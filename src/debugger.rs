@@ -153,10 +153,12 @@ impl Interpreter {
         }
         let scope = variables(&stopped.machine, shown.depth);
         let debugging = self.debugging.as_mut().expect(NOT_STOPPED);
-        let outer = mem::replace(&mut debugging.scope, scope);
+        let (outer, id) = (mem::replace(&mut debugging.scope, scope), self.id);
         self.begin();
         let ran = self.load_source(home(source) as u32 | PROMPT, text, false);
-        self.debugging.as_mut().expect(NOT_STOPPED).scope = outer;
+        if self.id == id {
+            self.debugging.as_mut().expect(NOT_STOPPED).scope = outer;
+        }
         ran.map(|value| self.given_in(value, source))
     }
 
@@ -205,10 +207,14 @@ impl Interpreter {
         let frames = self.stopped_frames(&error);
         let (machine, entering, tracked) = (mem::take(&mut self.machine), self.entering, self.tracked());
         self.carried.get_mut().pin(error.held());
+        let left = error.without_data().marked_debugged();
         let debugging = self.debugging.as_mut().expect("only a debugger stops");
         debugging.levels.push(Level { machine, error, sticker, resume, frames, entering, tracked });
-        let (level, debugger) = (debugging.levels.len(), Rc::clone(&debugging.debugger));
+        let (level, debugger, id) = (debugging.levels.len(), Rc::clone(&debugging.debugger), self.id);
         let restart = debugger(self, level);
+        if self.id != id {
+            return Err(left);
+        }
         let debugging = self.debugging.as_mut().expect("only a debugger stops");
         let Level { machine, error, resume, frames, entering, tracked, .. } =
             debugging.levels.pop().expect(NOT_STOPPED);

@@ -336,3 +336,18 @@ fn a_lets_variables_leave_its_frames_list_as_the_let_ends_though_its_value_takes
     session.load("(fn f () (let ((w (let ((u (list 6))) 9))) (first 'a) w))\n(f)");
     assert_eq!(seen.take(), "w=9");
 }
+
+#[test]
+fn a_debugger_replacing_its_interpreter_ends_the_run_with_its_error_and_the_replacement_runs_on() {
+    let mut replaced = interpreter();
+    replaced.debug(|replaced, level| {
+        if level == 1 {
+            assert_eq!(shown(replaced.run_in_frame(1, 0, "(first 2)")), "1:1: not of type :list: 2");
+        } else {
+            *replaced = interpreter();
+        }
+        Restart::Abort
+    });
+    assert_eq!(shown(replaced.load("(first 1)")), "1:1: not of type :list: 1");
+    assert_eq!(shown(replaced.load("(+ 1 2)")), "3");
+}
