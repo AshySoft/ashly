@@ -113,6 +113,7 @@
         (error (format "nth of %s" sequence) :kind :missing))))
 
 (fn shuffle (rng sequence)
+  (if (type? sequence :sequence) () (refuse "not of type :sequence" sequence :type))
   (let ((size (length sequence))
         (last (- size 1)))
     (flet ((shuffle-sequence ()
